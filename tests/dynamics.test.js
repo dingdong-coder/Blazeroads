@@ -165,3 +165,64 @@ test('traction: AWD launches harder than FWD off the line', () => {
   assert.ok(run('awd') > run('fwd') + 0.5,
     `expected AWD (${run('awd').toFixed(1)}) to out-launch FWD (${run('fwd').toFixed(1)})`);
 });
+
+// ---- per-wheel model (1.0.1) -------------------------------------------------
+const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const VEHICLE_SPECS_W = 1450 * 9.81; // coupe weight (N)
+
+test('per-wheel loads: accelerating shifts load to the rear wheels, total ≈ weight', () => {
+  const s = createVehicleState();
+  runFor(s, 1.2, makeInput({ throttle: 1 }));
+  assert.equal(s.wheels.length, 4);
+  const front = avg([s.wheels[0].loadN, s.wheels[1].loadN]);
+  const rear = avg([s.wheels[2].loadN, s.wheels[3].loadN]);
+  assert.ok(rear > front + 150, `expected rear load (${rear.toFixed(0)}) > front (${front.toFixed(0)}) under acceleration`);
+  const total = s.wheels.reduce((sum, w) => sum + w.loadN, 0);
+  assert.ok(Math.abs(total - VEHICLE_SPECS_W) / VEHICLE_SPECS_W < 0.12, `total load ${total.toFixed(0)} should be ≈ weight`);
+  for (const w of s.wheels) assert.ok(Number.isFinite(w.omega) && Number.isFinite(w.slipRatio), `wheel ${w.name} finite`);
+});
+
+test('per-wheel loads: cornering right shifts load to the left (outside) wheels', () => {
+  const s = createVehicleState();
+  setForwardSpeed(s, 15);
+  runFor(s, 1.0, makeInput({ throttle: 0.6, steer: 1 }));
+  const left = avg([s.wheels[0].loadN, s.wheels[2].loadN]);
+  const right = avg([s.wheels[1].loadN, s.wheels[3].loadN]);
+  assert.ok(left > right + 100, `expected left load (${left.toFixed(0)}) > right (${right.toFixed(0)}) in a right turn`);
+});
+
+test('Ackermann: inner front wheel steers more than the outer', () => {
+  const s = createVehicleState();
+  setForwardSpeed(s, 12);
+  runFor(s, 0.6, makeInput({ throttle: 0.4, steer: 1 }));
+  const fl = s.wheels[0].steer, fr = s.wheels[1].steer;
+  assert.ok(fr > fl && fl > 0, `expected FR steer (${fr.toFixed(3)}) > FL (${fl.toFixed(3)}) > 0 turning right`);
+});
+
+test('ABS: wheels keep rolling while braking (no sustained lock), car still stops', () => {
+  const s = createVehicleState();
+  setForwardSpeed(s, 20);
+  runFor(s, 0.8, makeInput({ brake: 1 }));
+  assert.ok(s.speed > 4, `still moving mid-brake test, got ${s.speed.toFixed(1)}`);
+  assert.ok(Math.abs(s.wheels[0].omega) > 2, `front wheel should keep rolling with ABS, omega=${s.wheels[0].omega.toFixed(2)}`);
+  runFor(s, 1.6, makeInput({ brake: 1 }));
+  assert.ok(s.speed < 4, `ABS braking should still stop the car, got ${s.speed.toFixed(1)}`);
+});
+
+test('suspension input: higher front ground raises front wheel loads', () => {
+  const s = createVehicleState();
+  setForwardSpeed(s, 15);
+  runFor(s, 0.4, makeInput({ throttle: 0 }), { ...SURFACE, wheelGround: [0.05, 0.05, -0.05, -0.05] });
+  const front = avg([s.wheels[0].loadN, s.wheels[1].loadN]);
+  const rear = avg([s.wheels[2].loadN, s.wheels[3].loadN]);
+  assert.ok(front > rear, `expected front load (${front.toFixed(0)}) > rear (${rear.toFixed(0)}) with front ground raised 10cm`);
+});
+
+test('tuning: enginePower factor scales acceleration', () => {
+  const run = (enginePower) => {
+    const s = createVehicleState();
+    runFor(s, 2, makeInput({ throttle: 1 }), { ...SURFACE, tuning: { enginePower } });
+    return s.speed;
+  };
+  assert.ok(run(1.4) > run(0.6) + 3, `expected high power (${run(1.4).toFixed(1)}) to out-accelerate low (${run(0.6).toFixed(1)})`);
+});

@@ -62,7 +62,9 @@ export function createModelCar(paintHex = 0xb3392e) {
       spinG.name = `${w.name}_spin`;
       steerG.add(spinG);
       spinG.attach(w);
-      wheels.push({ spin: spinG, steer: steerG, front: /_f[lr]$/.test(w.name) });
+      // Map GLB wheel names onto dynamics wheel order FL, FR, RL, RR.
+      const idx = /_fl$/.test(w.name) ? 0 : /_fr$/.test(w.name) ? 1 : /_rl$/.test(w.name) ? 2 : 3;
+      wheels.push({ spin: spinG, steer: steerG, front: /_f[lr]$/.test(w.name), idx, baseY: steerG.position.y });
     }
 
     // Materials by name.
@@ -129,9 +131,15 @@ export function createModelCar(paintHex = 0xb3392e) {
       group.position.set(state.x, state.y || 0, state.z);
       group.rotation.y = state.heading;
       const spd = state.speed || 0;
+      // Per-wheel angular velocity / Ackermann steer / ground height.
+      const pw = Array.isArray(state.wheels) ? state.wheels : null;
+      const wg = Array.isArray(surface?.wheelGround) ? surface.wheelGround : null;
       for (const w of model.wheels) {
-        w.spin.rotation.x -= (spd * dt) / 0.335;
-        if (w.front) w.steer.rotation.y = -(state.steer || 0);
+        const wheel = pw && pw[w.idx];
+        w.spin.rotation.x -= (wheel ? wheel.omega : spd / 0.335) * dt;
+        if (w.front) w.steer.rotation.y = -(wheel ? wheel.steer : state.steer || 0);
+        const dh = wg && Number.isFinite(wg[w.idx]) ? clamp(wg[w.idx], -0.15, 0.15) : 0;
+        w.steer.position.y = w.baseY + dh;
       }
       const rollTarget = clamp((state.yawRate || 0) * spd * 0.006, -0.05, 0.05);
       rollCur = damp(rollCur, rollTarget, 6, dt);

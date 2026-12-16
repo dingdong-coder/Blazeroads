@@ -164,9 +164,16 @@ export function createBike(paintHex = 0x0f766e) {
       group.position.set(state.x, state.y || 0, state.z);
       group.rotation.y = state.heading;
       const spd = state.speed || 0;
-      frontSteer.rotation.y = -(state.steer || 0);
-      frontWheel.rotation.x -= (spd * dt) / 0.3;
-      rearWheel.rotation.x -= (spd * dt) / 0.3;
+      // Per-wheel spin/steer/ground height (bike wheels: front=0, rear=1).
+      const pw = Array.isArray(state.wheels) ? state.wheels : null;
+      const wg = Array.isArray(surface?.wheelGround) ? surface.wheelGround : null;
+      frontSteer.rotation.y = -((pw && pw[0] && pw[0].steer) ?? state.steer ?? 0);
+      frontWheel.rotation.x -= ((pw && pw[0] ? pw[0].omega : spd / 0.3)) * dt;
+      rearWheel.rotation.x -= ((pw && pw[1] ? pw[1].omega : spd / 0.3)) * dt;
+      if (wg) {
+        if (Number.isFinite(wg[0])) frontSteer.position.y = 0.3 + clamp(wg[0], -0.15, 0.15);
+        if (Number.isFinite(wg[1])) rearWheel.position.y = 0.3 + clamp(wg[1], -0.15, 0.15);
+      }
       // Lean INTO the turn (opposite sign to a car's body roll).
       const leanTarget = clamp(-(state.yawRate || 0) * spd * 0.02, -0.55, 0.55);
       leanCur = damp(leanCur, leanTarget, 5, dt);
@@ -239,7 +246,7 @@ export function createCoach(paintHex = 0x2b6cb0) {
     holder.add(spin);
     group.add(holder);
     wheels.push(spin);
-    if (steered) frontSteers.push(holder);
+    if (steered) frontSteers.push({ holder, idx: wheels.length - 1 });
     return holder;
   }
   wheel(-1.08, -2.95, true); wheel(1.08, -2.95, true);
@@ -260,8 +267,17 @@ export function createCoach(paintHex = 0x2b6cb0) {
       group.position.set(state.x, state.y || 0, state.z);
       group.rotation.y = state.heading;
       const spd = state.speed || 0;
-      for (const w of wheels) w.rotation.x -= (spd * dt) / 0.48;
-      for (const s of frontSteers) s.rotation.y = -(state.steer || 0);
+      // Per-wheel spin/steer/ground height; wheels[] order is FL FR RL RR.
+      const pw = Array.isArray(state.wheels) ? state.wheels : null;
+      const wg = Array.isArray(surface?.wheelGround) ? surface.wheelGround : null;
+      wheels.forEach((w, i) => {
+        w.rotation.x -= ((pw && pw[i] ? pw[i].omega : spd / 0.48)) * dt;
+        if (wg && Number.isFinite(wg[i]) && w.parent) w.parent.position.y = 0.48 + clamp(wg[i], -0.15, 0.15);
+      });
+      for (const s of frontSteers) {
+        const wheel = pw && pw[s.idx];
+        s.holder.rotation.y = -(wheel ? wheel.steer : state.steer || 0);
+      }
       const rollTarget = clamp((state.yawRate || 0) * spd * 0.008, -0.06, 0.06);
       rollCur = damp(rollCur, rollTarget, 5, dt);
       body.rotation.z = rollCur;

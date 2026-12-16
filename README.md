@@ -50,17 +50,23 @@ X reset, Y camera, RB cruise+, Start pause.
   centred while you work the pedals; cruise holds a speed.
 - **Sound** — fully synthesised engine (with a fake gearbox), wind and tyre
   noise that changes with surface. No audio files.
-- **Real physics** — a bicycle model with Pacejka tyres, combined-slip
-  traction limits, load transfer, aero drag, and per-vehicle powertrains
-  (torque curve + gear ratios + shift logic) for the coupe, bike and coach.
-  AWD out-launches FWD; the dash shows live RPM and gear.
+- **Real physics** — a per-wheel model: each wheel carries its own load
+  (static + longitudinal/lateral transfer + suspension ground input), slip
+  angle/ratio and Pacejka forces through a friction ellipse, with Ackermann
+  steering, per-wheel drive/brake torques, ABS and traction control, aero
+  drag/downforce, and geared powertrains (torque curve + shift logic) for
+  the coupe, bike and coach. AWD out-launches FWD; the dash shows RPM/gear.
 - **Downloaded assets** — a detailed Ferrari 458 GLB for the coupe (spinning/
   steering wheels, repaintable), photographic Poly Haven asphalt/gravel/grass
-  PBR textures on road and terrain, and HDRI image-based lighting keyed to
-  time of day. Licences in [ASSETS.md](ASSETS.md).
-- **Settings** — graphics quality, speed/grip factors, units, per-channel
-  volumes, reduce-shake, custom seed entry. Your total distance/time and
-  settings persist in `localStorage`.
+  PBR textures, HDRI lighting keyed to time of day, and photoreal Poly Haven
+  GLB trees (fir/pine/broadleaf, instanced near the road; cones beyond).
+  Licences in [ASSETS.md](ASSETS.md).
+- **Driving tab** — steering (sensitivity, lock, rate, deadzone, curve),
+  pedals/power, chassis & tyre grip, brake force/bias, handbrake, aero,
+  ABS/TC toggles and camera feel, with Balanced/Arcade/Realistic/Drift
+  presets and reset. **Settings** — graphics quality, speed/grip factors,
+  units, per-channel volumes, reduce-shake, custom seed entry. Settings
+  persist in `localStorage`.
 
 Crash rules, per the genre: there are none. Plough off-road, through a lake or
 across a field — `R` puts you back on the tarmac.

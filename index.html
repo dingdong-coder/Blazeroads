@@ -30,7 +30,7 @@
         <button id="drive-btn" class="btn-primary" type="button">Start driving</button>
         <button id="random-seed-btn" class="btn-ghost" type="button">Randomise seed</button>
       </div>
-      <p class="credits">Textures &amp; sky: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) · Car model: three.js examples (MIT)</p>
+      <p class="credits">Textures, sky &amp; trees: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) · Car model: three.js examples (MIT)</p>
     </div>
   </section>
 
@@ -133,6 +133,53 @@
           </div>
         </section>
 
+        <section id="panel-driving" class="panel glass panel-wide" hidden aria-label="Driving settings">
+          <h2 class="panel-title">Driving</h2>
+          <p class="panel-hint">Every fundamental feel control. Applied live; saved on this device.</p>
+          <div class="preset-row" role="group" aria-label="Driving presets">
+            <button type="button" class="opt" data-preset="balanced">Balanced</button>
+            <button type="button" class="opt" data-preset="arcade">Arcade</button>
+            <button type="button" class="opt" data-preset="realistic">Realistic</button>
+            <button type="button" class="opt" data-preset="drift">Drift</button>
+            <button type="button" class="opt" id="drive-reset">Reset</button>
+          </div>
+
+          <h3 class="section-title">Steering</h3>
+          <div class="field"><label for="set-steerSensitivity">Sensitivity</label><input id="set-steerSensitivity" type="range" min="0.4" max="1.8" step="0.05" value="1"><output id="out-steerSensitivity" for="set-steerSensitivity">1.00×</output></div>
+          <div class="field"><label for="set-steerSpeed">High-speed lock</label><input id="set-steerSpeed" type="range" min="0.4" max="1.6" step="0.05" value="1"><output id="out-steerSpeed" for="set-steerSpeed">1.00×</output></div>
+          <div class="field"><label for="set-steerRate">Steering rate</label><input id="set-steerRate" type="range" min="0.4" max="2" step="0.05" value="1"><output id="out-steerRate" for="set-steerRate">1.00×</output></div>
+          <div class="field"><label for="set-steerDeadzone">Deadzone</label><input id="set-steerDeadzone" type="range" min="0" max="0.3" step="0.01" value="0"><output id="out-steerDeadzone" for="set-steerDeadzone">0%</output></div>
+          <div class="field"><label for="set-steerCurve">Steer curve</label><input id="set-steerCurve" type="range" min="0.5" max="2" step="0.05" value="1"><output id="out-steerCurve" for="set-steerCurve">1.00×</output></div>
+
+          <h3 class="section-title">Pedals &amp; power</h3>
+          <div class="field"><label for="set-throttleCurve">Throttle curve</label><input id="set-throttleCurve" type="range" min="0.5" max="2" step="0.05" value="1"><output id="out-throttleCurve" for="set-throttleCurve">1.00×</output></div>
+          <div class="field"><label for="set-brakeSensitivity">Brake sensitivity</label><input id="set-brakeSensitivity" type="range" min="0.4" max="1.8" step="0.05" value="1"><output id="out-brakeSensitivity" for="set-brakeSensitivity">1.00×</output></div>
+          <div class="field"><label for="set-enginePower">Engine power</label><input id="set-enginePower" type="range" min="0.4" max="1.7" step="0.05" value="1"><output id="out-enginePower" for="set-enginePower">1.00×</output></div>
+          <div class="field"><label for="set-boostStrength">Boost</label><input id="set-boostStrength" type="range" min="0.4" max="1.8" step="0.05" value="1"><output id="out-boostStrength" for="set-boostStrength">1.00×</output></div>
+          <div class="field"><label for="set-shiftSpeed">Shift speed</label><input id="set-shiftSpeed" type="range" min="0.5" max="1.8" step="0.05" value="1"><output id="out-shiftSpeed" for="set-shiftSpeed">1.00×</output></div>
+
+          <h3 class="section-title">Chassis &amp; tyres</h3>
+          <div class="field"><label for="set-gripFront">Front grip</label><input id="set-gripFront" type="range" min="0.6" max="1.4" step="0.02" value="1"><output id="out-gripFront" for="set-gripFront">1.00×</output></div>
+          <div class="field"><label for="set-gripRear">Rear grip</label><input id="set-gripRear" type="range" min="0.6" max="1.4" step="0.02" value="1"><output id="out-gripRear" for="set-gripRear">1.00×</output></div>
+          <div class="field"><label for="set-brakeForce">Brake force</label><input id="set-brakeForce" type="range" min="0.4" max="1.7" step="0.05" value="1"><output id="out-brakeForce" for="set-brakeForce">1.00×</output></div>
+          <div class="field"><label for="set-brakeBiasShift">Brake bias</label><input id="set-brakeBiasShift" type="range" min="-0.25" max="0.25" step="0.01" value="0"><output id="out-brakeBiasShift" for="set-brakeBiasShift">+0.00</output></div>
+          <div class="field"><label for="set-handbrakeStrength">Handbrake</label><input id="set-handbrakeStrength" type="range" min="0.3" max="2.2" step="0.05" value="1"><output id="out-handbrakeStrength" for="set-handbrakeStrength">1.00×</output></div>
+
+          <h3 class="section-title">Aero &amp; surface</h3>
+          <div class="field"><label for="set-dragFactor">Air drag</label><input id="set-dragFactor" type="range" min="0.4" max="1.8" step="0.05" value="1"><output id="out-dragFactor" for="set-dragFactor">1.00×</output></div>
+          <div class="field"><label for="set-downforceFactor">Downforce</label><input id="set-downforceFactor" type="range" min="0" max="2" step="0.05" value="1"><output id="out-downforceFactor" for="set-downforceFactor">1.00×</output></div>
+          <div class="field"><label for="set-rollResistance">Roll resistance</label><input id="set-rollResistance" type="range" min="0" max="2.5" step="0.05" value="1"><output id="out-rollResistance" for="set-rollResistance">1.00×</output></div>
+
+          <h3 class="section-title">Assists</h3>
+          <label class="check switch" for="set-absEnabled"><input id="set-absEnabled" type="checkbox" checked><span>ABS (anti-lock brakes)</span></label>
+          <label class="check switch" for="set-tcEnabled"><input id="set-tcEnabled" type="checkbox" checked><span>Traction control</span></label>
+
+          <h3 class="section-title">Camera feel</h3>
+          <div class="field"><label for="set-camDistance">Chase distance</label><input id="set-camDistance" type="range" min="4.5" max="16" step="0.5" value="9"><output id="out-camDistance" for="set-camDistance">9.0m</output></div>
+          <div class="field"><label for="set-fovKick">Speed FOV</label><input id="set-fovKick" type="range" min="0" max="2" step="0.05" value="1"><output id="out-fovKick" for="set-fovKick">1.00×</output></div>
+          <div class="field"><label for="set-shakeGain">Camera shake</label><input id="set-shakeGain" type="range" min="0" max="2" step="0.05" value="1"><output id="out-shakeGain" for="set-shakeGain">1.00×</output></div>
+        </section>
+
         <section id="panel-settings" class="panel glass" hidden aria-label="Settings">
           <h2 class="panel-title">Settings</h2>
 
@@ -215,6 +262,7 @@
         <button id="tab-world" type="button" class="tab" data-tab="world" aria-controls="panel-world" aria-selected="false">World</button>
         <button id="tab-style" type="button" class="tab" data-tab="style" aria-controls="panel-style" aria-selected="false">Style</button>
         <button id="tab-vehicle" type="button" class="tab" data-tab="vehicle" aria-controls="panel-vehicle" aria-selected="false">Vehicle</button>
+        <button id="tab-driving" type="button" class="tab" data-tab="driving" aria-controls="panel-driving" aria-selected="false">Driving</button>
         <button id="tab-settings" type="button" class="tab" data-tab="settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
       </nav>
     </div>

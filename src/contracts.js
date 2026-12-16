@@ -82,12 +82,17 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // ---- Vehicle dynamics (src/vehicle/dynamics.js, PURE — no three.js) --------
 // createVehicleState(overrides?) → {
 //   x,z,y, heading, vx,vz, speed (forward m/s, signed), steer (current angle rad),
-//   yawRate, wheelSpin, throttleVis, brakeVis
+//   yawRate, wheelSpin, throttleVis, brakeVis,
+//   wheels: per-wheel {name,a,y,front,omega,steer,alpha,slipRatio,loadN,
+//     compression,forceX,forceY,driveTorque,brakeTorque} (FL,FR,RL,RR; bike F,R)
 // }
 // stepVehicle(state, input, dt, surface) → mutates state, returns state
 //   input: { throttle:0..1, brake:0..1, steer:-1..1, boost:boolean, handbrake:boolean }
-//   surface: { grip:0..1.6, drag:0..1, slope: number (rise along forward, tan), offroad:boolean }
-// constants exported: TOP_SPEED, BOOST_SPEED, REVERSE_SPEED, WHEELBASE…
+//   surface: { grip:0..1.6, drag:0..1, slope: number (rise along forward, tan),
+//     offroad:boolean, drivetrain, vehicle, wheelGround: number[] (per-wheel
+//     ground height relative to centre), tuning: DEFAULT_TUNING-shaped object }
+// constants exported: TOP_SPEED, BOOST_SPEED, REVERSE_SPEED, WHEELBASE,
+//   VEHICLE_SPECS, DEFAULT_TUNING, wheelLayout(vehicle), pacejkaLat/Long…
 //
 // ---- Car model (src/vehicle/car.js, imports three) --------------------------
 // createCar(color?) → {
@@ -132,5 +137,7 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // }
 // Setting keys: quality ('low'|'medium'|'high'|'ultra'), units ('kmh'|'mph'),
 //   speedFactor, gripFactor, volumeMaster, volumeEngine, volumeWind, volumeTyre,
-//   reduceShake (bool), location, roadStyle, season, timeOfDay, weather, vehicle
+//   reduceShake (bool), location, roadStyle, season, timeOfDay, weather, vehicle,
+//   drivetrain, plus Driving-tab keys (see dynamics DEFAULT_TUNING) and
+//   camDistance / fovKick / shakeGain
 // Element IDs are the contract — see index.html spec in the UI subagent brief.

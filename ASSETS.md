@@ -11,6 +11,9 @@ All downloaded assets are freely licensed. Everything else in this repo
 | Gravel PBR set (`public/textures/gravel/`) | Poly Haven `gravel` | CC0 1.0 |
 | Grass PBR set (`public/textures/grass/`) | Poly Haven `grass_ground` | CC0 1.0 |
 | Sky HDRI (`public/hdri/kloofendal_43d_clear_1k.hdr`) | Poly Haven `kloofendal_43d_clear` | CC0 1.0 |
+| Fir tree GLB (`public/models/fir-tree.glb`, meshopt) | Poly Haven `fir_sapling` (origin sapling only, simplified to ~11k tris, WebP 1024) | CC0 1.0 |
+| Pine tree GLB (`public/models/pine-tree.glb`, meshopt) | Poly Haven `pine_sapling_small` (origin sapling only, simplified to ~14k tris, WebP 1024) | CC0 1.0 |
+| Broadleaf tree GLB (`public/models/broadleaf-tree.glb`, meshopt) | Poly Haven `tree_small_02` (simplified to ~7k tris, WebP 1024) | CC0 1.0 |
 
 Poly Haven textures were resized to 1024px and re-encoded as WebP for the web;
 road markings are composited onto `asphalt_02` at runtime (see

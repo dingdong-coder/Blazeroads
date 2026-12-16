@@ -164,8 +164,10 @@ export function createCar(paintHex = 0xb3392e) {
   const spokeGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.28, 5);
   spokeGeo.rotateZ(Math.PI / 2);
 
+  // Wheel order FL, FR, RL, RR — matches dynamics.js state.wheels order.
   const spinGroups = [];   // all four wheels (rotation.x)
-  const steerGroups = [];  // front pair only (rotation.y = -state.steer)
+  const wheelHolders = []; // {group, idx, baseY} every wheel assembly
+  const steerGroups = [];  // front-pair subset of wheelHolders (Ackermann)
 
   function makeWheel(x, z, steered) {
     const steerGroup = new THREE.Group();
@@ -177,8 +179,11 @@ export function createCar(paintHex = 0xb3392e) {
     const spokes = new THREE.Mesh(spokeGeo, trimMat);
     spinGroup.add(tyre, hub, spokes);
     group.add(steerGroup);
+    const idx = spinGroups.length;
     spinGroups.push(spinGroup);
-    if (steered) steerGroups.push(steerGroup);
+    const holder = { group: steerGroup, idx, baseY: WHEEL_R };
+    wheelHolders.push(holder);
+    if (steered) steerGroups.push(holder);
     return steerGroup;
   }
 
@@ -268,14 +273,25 @@ export function createCar(paintHex = 0xb3392e) {
     bodyGroup.position.y =
       BODY_PIVOT_Y + Math.sin(clock * bobFreq) * bobAmp * bobFade;
 
-    // Wheels: spin so the top of the tyre moves toward -Z when rolling
-    // forward (see header note) → negative for positive speed.
-    const spin = (state.speed * step) / WHEEL_R;
-    for (const s of spinGroups) s.rotation.x -= spin;
-
-    // Front wheels steer (smoothed upstream in dynamics; sign per header).
-    const steerY = -state.steer;
-    for (const s of steerGroups) s.rotation.y = steerY;
+    // Wheels: spin from each wheel's own angular velocity (per-wheel model
+    // in dynamics.js), so a locked/spinning wheel visibly differs. Forward
+    // rolling is rotation.x decreasing (see header note).
+    const pw = Array.isArray(state.wheels) ? state.wheels : null;
+    for (let i = 0; i < spinGroups.length; i++) {
+      const omega = pw && pw[i] ? pw[i].omega : state.speed / WHEEL_R;
+      spinGroups[i].rotation.x -= omega * step;
+    }
+    // Front wheels steer per-wheel (Ackermann); every wheel rides its own
+    // ground height when the sim supplies wheelGround offsets.
+    const wg = Array.isArray(surface?.wheelGround) ? surface.wheelGround : null;
+    for (const s of steerGroups) {
+      const wheel = pw && pw[s.idx];
+      s.group.rotation.y = -(wheel ? wheel.steer : state.steer);
+    }
+    for (const h of wheelHolders) {
+      const dh = wg && Number.isFinite(wg[h.idx]) ? THREE.MathUtils.clamp(wg[h.idx], -0.15, 0.15) : 0;
+      h.group.position.y = h.baseY + dh;
+    }
   }
 
   return { group, setPaint, setBrake, setHeadlights, headlightAnchors, update };

@@ -14,6 +14,9 @@
 
 import * as THREE from 'three';
 import { createRNG } from './rng.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TILE = 100; // metres
 const TILE_RADIUS = 2; // 5x5 tiles around the focus tile
@@ -22,6 +25,22 @@ const ROCK_ATTEMPTS = 5; // per tile
 
 const CAP_TRUNK = 2600;
 const CAP_CANOPY = 2600; // shared by canopyLow and canopyHigh pools
+// Photoreal GLB trees per quality tier: tile radius + per-variant cap.
+// (Full 5x5 coverage would be ~340 trees / several M tris — cones take over.)
+const DETAIL_MODES = {
+  off: { radius: 0, cap: 0 },
+  near: { radius: 1, cap: 24 },
+  full: { radius: 1, cap: 38 },
+  ultra: { radius: 2, cap: 60 },
+};
+// Downloaded Poly Haven (CC0) trees, simplified offline with gltf-transform
+// (meshopt + WebP 1024) — see ASSETS.md. `scale` grows each ~1.3 m sapling
+// (or the 4.5 m broadleaf) into a roadside tree.
+const TREE_MODEL_FILES = [
+  { file: '/models/fir-tree.glb', scale: 5.4 },
+  { file: '/models/pine-tree.glb', scale: 5.4 },
+  { file: '/models/broadleaf-tree.glb', scale: 1.7 },
+];
 const CAP_ROCK = 700;
 const CAP_FENCE_POST = 2600;
 const CAP_FENCE_RAIL = 2600;
@@ -52,7 +71,94 @@ function isFiniteNumber(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-export function createProps({ road, terrain, seed, biome, season } = {}) {
+// ---- Photoreal tree templates (downloaded GLB, instanced near the road) -----
+let treeTemplatePromise = null;
+function loadTreeTemplates() {
+  if (!treeTemplatePromise) {
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    treeTemplatePromise = Promise.all(TREE_MODEL_FILES.map((f) => loader.loadAsync(f.file)));
+  }
+  return treeTemplatePromise;
+}
+
+function slicedGeometry(src, start, count) {
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const attr = src.getAttribute(name);
+    if (!attr) continue;
+    const arr = attr.array.subarray(start * attr.itemSize, (start + count) * attr.itemSize);
+    if (attr.normalized && !(arr instanceof Float32Array)) {
+      // Quantized GLB attributes (KHR_mesh_quantization) stay raw ints on the
+      // CPU — three.js only normalises them on the GPU. Dequantise here so
+      // CPU-side merging/transforms see real positions.
+      const divisor = arr instanceof Int16Array ? 32767
+        : arr instanceof Int8Array ? 127
+        : arr instanceof Uint16Array ? 65535
+        : arr instanceof Uint8Array ? 255 : 1;
+      const out = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i++) out[i] = Math.max(-1, arr[i] / divisor);
+      g.setAttribute(name, new THREE.BufferAttribute(out, attr.itemSize));
+    } else {
+      g.setAttribute(name, new THREE.BufferAttribute(arr.slice(), attr.itemSize));
+    }
+  }
+  return g;
+}
+
+function materialKind(material) {
+  const n = (material && material.name ? material.name : '').toLowerCase();
+  return n.includes('bark') || n.includes('branch') || n.includes('trunk') ? 'bark' : 'foliage';
+}
+
+// Split a loaded tree scene into one merged geometry per material bucket
+// (bark / foliage), world-transformed and attribute-normalised so the
+// results can feed InstancedMesh directly.
+function extractTreeBuckets(scene) {
+  scene.updateMatrixWorld(true);
+  const byMaterial = new Map();
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const src = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+    const groups = src.groups && src.groups.length
+      ? src.groups
+      : [{ start: 0, count: src.getAttribute('position').count, materialIndex: 0 }];
+    for (const group of groups) {
+      const material = mats[group.materialIndex || 0];
+      if (!material) continue;
+      const part = slicedGeometry(src, group.start, group.count);
+      part.applyMatrix4(obj.matrixWorld);
+      if (!byMaterial.has(material)) byMaterial.set(material, []);
+      byMaterial.get(material).push(part);
+    }
+  });
+  const buckets = [];
+  for (const [material, parts] of byMaterial) {
+    const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+    if (merged) buckets.push({ geometry: merged, sourceMaterial: material, kind: materialKind(material) });
+  }
+  return buckets;
+}
+
+function detailTint(kind, tone, season, out) {
+  const v = 0.86 + frac(tone * 5.3 + 0.11) * 0.24;
+  if (kind === 'bark') {
+    out.setRGB(v, v, v * (season === 'winter' ? 1.04 : 1));
+  } else if (season === 'autumn') {
+    if (tone < 0.34) out.setRGB(1.05 * v, 0.5 * v, 0.22 * v); // orange
+    else if (tone < 0.67) out.setRGB(1.05 * v, 0.38 * v, 0.3 * v); // red
+    else out.setRGB(1.05 * v, 0.72 * v, 0.3 * v); // gold
+  } else if (season === 'winter') {
+    out.setRGB(0.72 * v, 0.8 * v, 0.85 * v); // pale, snow-dusted
+  } else if (season === 'spring') {
+    out.setRGB(0.82 * v, 1.06 * v, 0.8 * v); // fresh green
+  } else {
+    out.setRGB(0.92 * v, 1.0 * v, 0.88 * v); // summer
+  }
+  return out;
+}
+
+export function createProps({ road, terrain, seed, biome, season, detailTrees = 'full' } = {}) {
   if (!road || typeof road.sampleAt !== 'function' || typeof road.widthAt !== 'function' || typeof road.nearest !== 'function') {
     throw new TypeError('createProps: road {sampleAt,widthAt,nearest} is required');
   }
@@ -122,6 +228,29 @@ export function createProps({ road, terrain, seed, biome, season } = {}) {
   const trunkMesh = makeInstanced(trunkGeo, trunkMat, CAP_TRUNK, true, false);
   const canopyLowMesh = makeInstanced(canopyLowGeo, canopyLowMat, CAP_CANOPY, true, false);
   const canopyHighMesh = makeInstanced(canopyHighGeo, canopyHighMat, CAP_CANOPY, true, false);
+
+  // Photoreal detail trees: instanced GLB buckets near the focus tiles.
+  // Cones above remain the LOD/fallback (also used off-world and pre-load).
+  const detailCfg = DETAIL_MODES[detailTrees] || DETAIL_MODES.full;
+  const detailRadius = detailCfg.radius;
+  let detailVariants = null; // [{buckets:[{mesh, kind}]}] fir, pine
+  if (detailRadius > 0) {
+    loadTreeTemplates().then((gltfs) => {
+      if (disposed) return;
+      detailVariants = gltfs.map((gltf, vi) => {
+        const buckets = extractTreeBuckets(gltf.scene).map(({ geometry, sourceMaterial, kind }) => {
+          const material = sourceMaterial.clone();
+          material.side = THREE.DoubleSide;
+          track(geometry);
+          track(material);
+          const cast = detailTrees === 'full' || detailTrees === 'ultra';
+          return { mesh: makeInstanced(geometry, material, detailCfg.cap, cast, false), kind };
+        });
+        return { buckets, scale: TREE_MODEL_FILES[vi].scale };
+      });
+      rebuildPool();
+    }).catch((err) => console.warn('[blazeroads] tree models failed to load, keeping cone trees:', err));
+  }
 
   // ---- Rocks -------------------------------------------------------------
   const rockGeo = track(new THREE.DodecahedronGeometry(1, 0));
@@ -334,14 +463,41 @@ export function createProps({ road, terrain, seed, biome, season } = {}) {
   function rebuildPool() {
     let treeIndex = 0;
     let rockIndex = 0;
+    const detailCounts = [0, 0, 0];
+    // activeTiles is sorted centre-first, so [0] is the focus tile.
+    const focusTile = activeTiles[0] || { cx: 0, cz: 0 };
+    const useDetail = detailRadius > 0 && detailVariants && currentBiome !== 'offworld';
 
     for (const tileRef of activeTiles) {
       const tile = placements.get(tileRef.key);
       if (!tile) continue;
+      const tileDist = Math.max(Math.abs(tileRef.cx - focusTile.cx), Math.abs(tileRef.cz - focusTile.cz));
 
       for (const tree of tile.trees) {
-        if (treeIndex >= CAP_TRUNK) break;
         const s = tree.scale;
+        const variantIdx = useDetail
+          ? Math.min(detailVariants.length - 1, Math.floor(tree.tone * detailVariants.length))
+          : 0;
+        const asDetail = useDetail && tileDist <= detailRadius && detailCounts[variantIdx] < detailCfg.cap;
+        if (asDetail) {
+          const ds = s * detailVariants[variantIdx].scale;
+          _euler.set(0, tree.yaw, 0);
+          _quat.setFromEuler(_euler);
+          _pos.set(tree.x, tree.y - 0.04, tree.z);
+          _scale.set(ds, ds * (currentSeason === 'winter' ? 0.92 : 1), ds);
+          _mat.compose(_pos, _quat, _scale);
+          for (const bucket of detailVariants[variantIdx].buckets) {
+            bucket.mesh.setMatrixAt(detailCounts[variantIdx], _mat);
+            detailTint(bucket.kind, tree.tone, currentSeason, _col);
+            bucket.mesh.setColorAt(detailCounts[variantIdx], _col);
+          }
+          detailCounts[variantIdx] += 1;
+          // Conifer variants also keep their cone canopy: the scanned
+          // saplings alone read too bare in summer, and the textured
+          // trunk/branches show through/around the cone.
+          if (variantIdx >= 2) continue;
+        }
+        if (treeIndex >= CAP_TRUNK) break;
 
         _euler.set(0, tree.yaw, 0);
         _quat.setFromEuler(_euler);
@@ -394,6 +550,15 @@ export function createProps({ road, terrain, seed, biome, season } = {}) {
     canopyLowMesh.count = treeIndex;
     canopyHighMesh.count = treeIndex;
     rockMesh.count = rockIndex;
+    if (detailVariants) {
+      detailVariants.forEach((variant, vi) => {
+        for (const bucket of variant.buckets) {
+          bucket.mesh.count = detailCounts[vi];
+          bucket.mesh.instanceMatrix.needsUpdate = true;
+          if (bucket.mesh.instanceColor) bucket.mesh.instanceColor.needsUpdate = true;
+        }
+      });
+    }
 
     for (const mesh of [trunkMesh, canopyLowMesh, canopyHighMesh, rockMesh]) {
       mesh.instanceMatrix.needsUpdate = true;
@@ -671,6 +836,12 @@ export function createProps({ road, terrain, seed, biome, season } = {}) {
           if (!placements.has(key)) placements.set(key, generateTile(cx, cz));
         }
       }
+      // Centre tile first so detail-tree caps fill near the car, not at the edge.
+      nextTiles.sort((a, b) => {
+        const da = Math.max(Math.abs(a.cx - focusCx), Math.abs(a.cz - focusCz));
+        const db = Math.max(Math.abs(b.cx - focusCx), Math.abs(b.cz - focusCz));
+        return da - db || a.cz - b.cz || a.cx - b.cx;
+      });
       activeTiles = nextTiles;
 
       _evictKeys.length = 0;

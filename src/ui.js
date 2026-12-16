@@ -2,6 +2,7 @@
 // index.html owns the markup; this module wires it and exposes the
 // imperative setters main.js drives every frame / on state changes.
 import './style.css';
+import { DEFAULT_TUNING } from './vehicle/dynamics.js';
 
 const OPTION_KEYS = [
   'location',
@@ -15,6 +16,43 @@ const OPTION_KEYS = [
 
 const VOLUME_KEYS = ['volumeMaster', 'volumeEngine', 'volumeWind', 'volumeTyre'];
 const FACTOR_KEYS = ['speedFactor', 'gripFactor'];
+
+// ---- Driving tab (1.0.1) -----------------------------------------------------
+// Slider keys mirror dynamics DEFAULT_TUNING (single source of truth for
+// defaults); each entry also picks an output formatter. Ranges live in the
+// HTML inputs and are re-clamped in dynamics.
+const fmtX = (v) => `${v.toFixed(2)}×`;
+const fmtPct = (v) => `${Math.round(v * 100)}%`;
+const fmtSigned = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+const fmtM = (v) => `${v.toFixed(1)}m`;
+const DRIVING_SLIDERS = [
+  ['steerSensitivity', fmtX], ['steerSpeed', fmtX], ['steerRate', fmtX],
+  ['steerDeadzone', fmtPct], ['steerCurve', fmtX],
+  ['throttleCurve', fmtX], ['brakeSensitivity', fmtX], ['enginePower', fmtX],
+  ['boostStrength', fmtX], ['shiftSpeed', fmtX],
+  ['gripFront', fmtX], ['gripRear', fmtX], ['brakeForce', fmtX],
+  ['brakeBiasShift', fmtSigned], ['handbrakeStrength', fmtX],
+  ['dragFactor', fmtX], ['downforceFactor', fmtX], ['rollResistance', fmtX],
+  ['camDistance', fmtM], ['fovKick', fmtX], ['shakeGain', fmtX],
+];
+const DRIVING_BOOL_KEYS = ['absEnabled', 'tcEnabled'];
+const DRIVING_DEFAULTS = { ...DEFAULT_TUNING, camDistance: 9, fovKick: 1, shakeGain: 1 };
+const DRIVING_PRESETS = {
+  balanced: {},
+  arcade: {
+    steerSensitivity: 1.15, steerCurve: 0.85, steerRate: 1.3, throttleCurve: 0.85,
+    enginePower: 1.12, gripFront: 1.12, gripRear: 1.12, brakeForce: 1.1, downforceFactor: 1.25,
+  },
+  realistic: {
+    steerSensitivity: 0.95, steerCurve: 1.15, throttleCurve: 1.15,
+    gripFront: 0.97, gripRear: 0.97, shakeGain: 0.8,
+  },
+  drift: {
+    steerSensitivity: 1.2, steerRate: 1.45, enginePower: 1.05, throttleCurve: 0.9,
+    gripFront: 1.08, gripRear: 0.78, handbrakeStrength: 1.7, brakeBiasShift: -0.12,
+    downforceFactor: 0.6, rollResistance: 0.7, tcEnabled: false, absEnabled: false,
+  },
+};
 
 const DEFAULTS = {
   location: 'hills',
@@ -33,6 +71,7 @@ const DEFAULTS = {
   volumeWind: 0.6,
   volumeTyre: 0.6,
   reduceShake: false,
+  ...DRIVING_DEFAULTS,
 };
 
 function byId(id) {
@@ -160,7 +199,7 @@ export function createUI(callbacks) {
       tab.classList.toggle('active', on);
       tab.setAttribute('aria-selected', String(on));
     });
-    ['world', 'style', 'vehicle', 'settings'].forEach((panelName) => {
+    ['world', 'style', 'vehicle', 'driving', 'settings'].forEach((panelName) => {
       const panel = byId(`panel-${panelName}`);
       if (panel) panel.hidden = panelName !== activeTab;
     });
@@ -210,6 +249,44 @@ export function createUI(callbacks) {
       if (Number.isFinite(v)) emitSetting(key, clamp(v, 0, 100) / 100);
     });
   });
+
+  // Driving sliders/toggles/presets (config-driven; see DRIVING_SLIDERS).
+  const drivingFmt = new Map(DRIVING_SLIDERS);
+  function syncDrivingOutput(key) {
+    const input = byId(`set-${key}`);
+    const output = byId(`out-${key}`);
+    const fmt = drivingFmt.get(key);
+    if (!input || !output || !fmt) return;
+    const v = parseFloat(input.value);
+    if (Number.isFinite(v)) output.textContent = fmt(v);
+  }
+  DRIVING_SLIDERS.forEach(([key]) => {
+    const input = byId(`set-${key}`);
+    if (!input) return;
+    input.addEventListener('input', () => {
+      syncDrivingOutput(key);
+      const v = parseFloat(input.value);
+      if (Number.isFinite(v)) emitSetting(key, v);
+    });
+  });
+  DRIVING_BOOL_KEYS.forEach((key) => {
+    const input = byId(`set-${key}`);
+    if (!input) return;
+    input.addEventListener('change', () => emitSetting(key, !!input.checked));
+  });
+  function applyDrivingPreset(name) {
+    const preset = DRIVING_PRESETS[name] || {};
+    for (const key of Object.keys(DRIVING_DEFAULTS)) {
+      const value = preset[key] !== undefined ? preset[key] : DRIVING_DEFAULTS[key];
+      setSetting(key, value);
+      emitSetting(key, value);
+    }
+  }
+  all('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => applyDrivingPreset(btn.getAttribute('data-preset')));
+  });
+  const drivingReset = byId('drive-reset');
+  if (drivingReset) drivingReset.addEventListener('click', () => applyDrivingPreset('balanced'));
 
   const qualitySelect = byId('set-quality');
   if (qualitySelect) {
@@ -355,6 +432,20 @@ export function createUI(callbacks) {
     return v || DEFAULTS[key];
   }
 
+  function readDrivingSettings() {
+    const out = {};
+    for (const key of Object.keys(DRIVING_DEFAULTS)) {
+      const input = byId(`set-${key}`);
+      if (DRIVING_BOOL_KEYS.indexOf(key) !== -1) {
+        out[key] = input ? !!input.checked : DRIVING_DEFAULTS[key];
+      } else {
+        const v = input ? parseFloat(input.value) : NaN;
+        out[key] = Number.isFinite(v) ? v : DRIVING_DEFAULTS[key];
+      }
+    }
+    return out;
+  }
+
   function getSettings() {
     const quality = qualitySelect ? qualitySelect.value : '';
     const units = unitsSelect ? unitsSelect.value : '';
@@ -375,6 +466,7 @@ export function createUI(callbacks) {
       volumeWind: readVolume('volumeWind'),
       volumeTyre: readVolume('volumeTyre'),
       reduceShake: reduceShakeInput ? !!reduceShakeInput.checked : false,
+      ...readDrivingSettings(),
     };
   }
 
@@ -388,6 +480,16 @@ export function createUI(callbacks) {
       if (input && Number.isFinite(Number(value))) {
         input.value = String(value);
         syncFactorOutput(key);
+      }
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(DRIVING_DEFAULTS, key)) {
+      const input = byId(`set-${key}`);
+      if (!input) return;
+      if (DRIVING_BOOL_KEYS.indexOf(key) !== -1) input.checked = !!value;
+      else if (Number.isFinite(Number(value))) {
+        input.value = String(value);
+        syncDrivingOutput(key);
       }
       return;
     }
@@ -565,6 +667,7 @@ export function createUI(callbacks) {
     }
   }
   FACTOR_KEYS.forEach(syncFactorOutput);
+  DRIVING_SLIDERS.forEach(([key]) => syncDrivingOutput(key));
   VOLUME_KEYS.forEach(syncVolumeOutput);
   syncMute();
   setActiveTab(null);

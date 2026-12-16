@@ -1,9 +1,9 @@
 {
   "name": "blazeroads",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "Blazeroads — an endless, seeded, zen driving game in the browser (original implementation).",
+  "description": "Blazeroads \u2014 an endless, seeded, zen driving game in the browser (original implementation).",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -103,6 +103,15 @@ export function createCameraRig(camera, options = {}) {
     reduceShake = !!on;
   }
 
+  // Driving-tab feel settings (1.0.1): chase distance, speed-FOV kick, shake gain.
+  let fovKick = 1;
+  let shakeGain = 1;
+  function setChaseDistance(d) {
+    chaseDist = clamp(finiteOr(d, DIST_DEFAULT), DIST_MIN, DIST_MAX);
+  }
+  function setFovKick(x) { fovKick = clamp(finiteOr(x, 1), 0, 2); }
+  function setShakeGain(x) { shakeGain = clamp(finiteOr(x, 1), 0, 2); }
+
   function groundClampY(x, z) {
     if (!groundAt) return null;
     const g = groundAt(x, z);
@@ -224,7 +233,7 @@ export function createCameraRig(camera, options = {}) {
       const base = BASE_FOV[effectiveMode];
       const boostBonus =
         boosting && (effectiveMode === 'chase' || effectiveMode === 'hood') ? 4 : 0;
-      const targetFov = base + speedFrac * 9 + boostBonus;
+      const targetFov = base + speedFrac * 9 * fovKick + boostBonus * fovKick;
       const fovAlpha = 1 - Math.exp(-3 * dt);
       let newFov = camera.fov + (targetFov - camera.fov) * fovAlpha;
       if (Math.abs(targetFov - newFov) <= 0.01) newFov = targetFov;
@@ -243,7 +252,7 @@ export function createCameraRig(camera, options = {}) {
     // --- emit position, then trauma shake last (additive) -------------------
     elapsed += dt;
     trauma = Math.max(0, trauma - 1.4 * dt);
-    const shakeScale = trauma * trauma * 0.5 * (reduceShake ? 0.15 : 1);
+    const shakeScale = trauma * trauma * 0.5 * shakeGain * (reduceShake ? 0.15 : 1);
 
     if (typeof camera.position.copy === 'function') {
       camera.position.copy(smoothedPos);
@@ -266,7 +275,7 @@ export function createCameraRig(camera, options = {}) {
       camera.position.z += _shake.z;
       if (camera.rotation) {
         camera.rotation.z +=
-          trauma * trauma * 0.05 * (reduceShake ? 0.15 : 1) * Math.sin(elapsed * 39);
+          trauma * trauma * 0.05 * shakeGain * (reduceShake ? 0.15 : 1) * Math.sin(elapsed * 39);
       }
     }
   }
@@ -409,6 +418,9 @@ export function createCameraRig(camera, options = {}) {
     reset,
     addTrauma,
     setReduceShake,
+    setChaseDistance,
+    setFovKick,
+    setShakeGain,
     attach,
     detach,
     // Additive aliases (not in the contract; attach() is the canonical API).

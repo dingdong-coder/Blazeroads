@@ -6,7 +6,7 @@ import { createTerrain } from './world/terrain.js';
 import { createProps } from './world/props.js';
 import { createRoadMesh } from './world/roadMesh.js';
 import { createEnvironment } from './world/environment.js';
-import { createVehicleState, stepVehicle, TOP_SPEED, BOOST_SPEED, VEHICLE_SPECS } from './vehicle/dynamics.js';
+import { createVehicleState, stepVehicle, TOP_SPEED, BOOST_SPEED, VEHICLE_SPECS, DEFAULT_TUNING, wheelLayout } from './vehicle/dynamics.js';
 import { createModelCar } from './vehicle/modelCar.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createBike, createCoach } from './vehicle/vehicles.js';
@@ -30,7 +30,22 @@ const defaults = {
   speedFactor: 1, gripFactor: 1, quality: 'high', units: 'kmh',
   volumeMaster: 0.8, volumeEngine: 0.7, volumeWind: 0.6, volumeTyre: 0.6,
   reduceShake: false,
+  // Driving tab (1.0.1): tuning keys mirror dynamics DEFAULT_TUNING, plus camera feel.
+  ...DEFAULT_TUNING,
+  camDistance: 9, fovKick: 1, shakeGain: 1,
 };
+// Snapshot the menu-driven tuning subset for the physics surface each step.
+const TUNING_KEYS = Object.keys(DEFAULT_TUNING);
+function currentTuning() {
+  const t = {};
+  for (const k of TUNING_KEYS) t[k] = settings[k] !== undefined ? settings[k] : DEFAULT_TUNING[k];
+  return t;
+}
+function applyCameraSettings() {
+  rig?.setChaseDistance?.(settings.camDistance);
+  rig?.setFovKick?.(settings.fovKick);
+  rig?.setShakeGain?.(settings.shakeGain);
+}
 let profile = { totalDistanceM: 0, totalTimeS: 0 };
 let settings = { ...defaults };
 try {
@@ -166,7 +181,11 @@ function buildWorld() {
     chunkSize: 100, radiusChunks: q.radiusChunks,
   });
   scene.add(terrain.group);
-  props = createProps({ road, terrain, seed, biome: settings.location, season: settings.season });
+  props = createProps({
+    road, terrain, seed, biome: settings.location, season: settings.season,
+    // Photoreal GLB trees near the road on medium+ quality; cones elsewhere.
+    detailTrees: settings.quality === 'low' ? 'off' : settings.quality === 'medium' ? 'near' : settings.quality === 'ultra' ? 'ultra' : 'full',
+  });
   scene.add(props.group);
   roadMesh = createRoadMesh(road);
   scene.add(roadMesh.group);
@@ -194,7 +213,19 @@ function groundInfo(x, z, heading, hintS) {
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     slope = (terrain.heightAt(x + fx * 2, z + fz * 2) - terrain.heightAt(x - fx * 2, z - fz * 2)) / 4;
   }
-  return { near, halfW, onRoad, y, slope };
+  // Per-wheel ground offsets (relative to centre height) for suspension loads.
+  // Road s/lat are approximated from the centre sample: s += forward offset,
+  // lat += rightward offset — exact enough while the car roughly follows the road.
+  const fx = -Math.sin(heading), fz = -Math.cos(heading);
+  const rx = Math.cos(heading), rz = -Math.sin(heading);
+  const wheelGround = wheelLayout(settings.vehicle).map((w) => {
+    const sw = near.s + w.a;
+    let wy;
+    if (Math.abs(near.lat + w.y) <= road.widthAt(sw) + 0.4) wy = road.sampleAt(sw).y;
+    else wy = terrain.heightAt(x + fx * w.a + rx * w.y, z + fz * w.a + rz * w.y);
+    return wy - y;
+  });
+  return { near, halfW, onRoad, y, slope, wheelGround };
 }
 function resetCarToRoad(s, keepSpeed) {
   const smp = road.sampleAt(s);
@@ -206,6 +237,10 @@ function resetCarToRoad(s, keepSpeed) {
   vehicle.vx = -Math.sin(smp.heading) * sp;
   vehicle.vz = -Math.cos(smp.heading) * sp;
   vehicle.yawRate = 0;
+  if (Array.isArray(vehicle.wheels)) {
+    const Rw = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+    for (const w of vehicle.wheels) { w.omega = sp / Rw; w.alpha = 0; w.slipRatio = 0; }
+  }
   carS = s;
   vehicle.s = s;
 }
@@ -424,6 +459,11 @@ function onSetting(key, value) {
     case 'volumeWind': audio.setVolume?.('wind', value); break;
     case 'volumeTyre': audio.setVolume?.('tyre', value); break;
     case 'reduceShake': rig.setReduceShake?.(value); break;
+    case 'camDistance': rig.setChaseDistance?.(value); break;
+    case 'fovKick': rig.setFovKick?.(value); break;
+    case 'shakeGain': rig.setShakeGain?.(value); break;
+    // Driving tuning keys (steer*/grip*/brake*/absEnabled/…) are read from
+    // `settings` by currentTuning() on every sim step — nothing else to do.
   }
   ui.setSeedCode?.(seedCode());
 }
@@ -454,6 +494,7 @@ onResize();
 ui.setSeedCode?.(seedCode());
 updateHeadlightDefault();
 rig.setReduceShake?.(settings.reduceShake);
+applyCameraSettings();
 
 const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
 timer?.connect?.(document);
@@ -494,6 +535,8 @@ function simStep(dt) {
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
     vehicle: settings.vehicle,
+    wheelGround: g.wheelGround,
+    tuning: currentTuning(),
   };
   const prevSpeed = vehicle.speed;
   stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
@@ -505,6 +548,7 @@ function simStep(dt) {
   vehicle.y = g2.y;
   vehicle._slope = g2.slope;
   vehicle._onRoad = g2.onRoad;
+  vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
 
   const travelled = Math.abs(vehicle.speed) * dt;
@@ -543,7 +587,7 @@ function frame() {
   traffic?.update(dt, carS);
 
   // car view (slope pitch is handled inside car.js via surface.slope)
-  car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0 });
+  car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
 
   // environment + camera
