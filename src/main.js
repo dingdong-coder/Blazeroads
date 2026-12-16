@@ -694,7 +694,7 @@ function frame() {
         lat: vehicle.latSpeed || 0, draft: draftStrength,
         followGapM: followGapForHud, following: followGapForHud != null,
       }),
-      renderer, scene, camera, vehicle, road,
+      renderer, scene, camera, vehicle, road, traffic,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),
       setSeason: (s) => onSetting('season', s),
       setWeather: (w) => onSetting('weather', w),

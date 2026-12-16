@@ -55,6 +55,10 @@ X reset, Y camera, RB cruise+, Start pause.
 - **Slipstream** — tuck in behind same-direction traffic, lined up and at
   speed, to shed up to 48% of your aerodynamic drag (HUD chip + quieter
   wind). Ease out and the tow fades, ready for the overtake.
+- **Patient traffic** — traffic cars follow the car ahead in their own
+  lane at a sensible gap (brake lights flare as they slow), forming
+  natural platoons to draft behind instead of driving through each
+  other at a fixed speed.
 - **Sound** — fully synthesised engine (with a fake gearbox), wind and tyre
   noise that changes with surface. No audio files.
 - **Real physics** — a per-wheel model: each wheel carries its own load

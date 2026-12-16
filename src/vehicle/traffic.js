@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createRNG } from '../world/rng.js';
+import { stepTrafficAgents, clearRespawnS } from './trafficFollow.js';
 
 const PAINTS = [0x446688, 0xc0c4c8, 0x70788089 & 0xffffff, 0x8a3324, 0x2e5e4e, 0xd8d3c3, 0x365f8a, 0x7a6a3a];
 
@@ -45,7 +46,7 @@ function makeTrafficCar(rng) {
     t.position.set(sx, 0.72, len / 2 + 0.02);
     group.add(h, t);
   }
-  return { group, wheels, length: len };
+  return { group, wheels, length: len, tailMat };
 }
 
 export function createTraffic({ road, seed, count = 9 }) {
@@ -53,15 +54,19 @@ export function createTraffic({ road, seed, count = 9 }) {
   const rng = createRNG(seed).fork('traffic');
   const agents = [];
   for (let i = 0; i < count; i++) {
-    const { group: carGroup, wheels, length } = makeTrafficCar(rng);
+    const { group: carGroup, wheels, length, tailMat } = makeTrafficCar(rng);
     group.add(carGroup);
     const oncoming = i % 3 === 2; // every third car comes the other way
+    const cruise = oncoming ? rng.range(17, 25) : rng.range(15, 23);
     agents.push({
       group: carGroup,
       wheels,
+      tailMat,
       length,
       s: 250 + i * 140 + rng.range(0, 80),
-      speed: oncoming ? rng.range(17, 25) : rng.range(15, 23),
+      speed: cruise, // current speed (drops when following a slower leader)
+      cruise,        // free-road pace it pulls back up to
+      braking: false,
       dir: oncoming ? -1 : 1,
       lane: oncoming ? -1.75 : 1.75,
       occupiedLane: oncoming ? -1.75 : 1.75, // width-clamped lane, set in update()
@@ -69,23 +74,34 @@ export function createTraffic({ road, seed, count = 9 }) {
   }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
-  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6 }));
+  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false }));
   return {
     group,
     getAgents() {
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i], s = snapshot[i];
-        s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length;
+        s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length; s.braking = !!a.braking;
       }
       return snapshot;
     },
     update(dt, focusS) {
       const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
+      // Car following: a faster car settling in behind a slower leader
+      // (and pulling away again once clear) instead of passing through
+      // it. Oncoming cars follow their own lane-mates the same way.
+      stepTrafficAgents(agents, stepDt);
       for (const a of agents) {
-        a.s += a.dir * a.speed * stepDt;
         const rel = a.s - focusS;
         if (rel < -160 || rel > 1150) {
-          a.s = focusS + 650 + rng.range(0, 400);
+          // Recycle ahead of the player, clear of same-lane traffic.
+          a.s = clearRespawnS(focusS + 650 + rng.range(0, 400), a, agents);
+          a.speed = a.cruise;
+          a.braking = false;
+        }
+        // Brake lights flare while following/closing, steady otherwise.
+        const tailLevel = a.braking ? 3.4 : 1.2;
+        if (a.tailMat && a.tailMat.emissiveIntensity !== tailLevel) {
+          a.tailMat.emissiveIntensity = tailLevel;
         }
         const smp = road.sampleAt(a.s);
         const hw = road.widthAt(a.s);

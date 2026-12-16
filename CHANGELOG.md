@@ -2,6 +2,13 @@
 
 ## Latest Changes
 
+- **Patient traffic**: traffic cars now follow the vehicle ahead of them in
+  their own lane at a speed-dependent gap — easing off as they close in,
+  matching a slower leader's speed (with brake lights flaring while they
+  brake), and pulling back up to their cruising speed once the road ahead
+  clears — instead of driving straight through each other at a constant
+  speed, and recycled cars now respawn clear of same-lane traffic so the
+  road ahead stays believable to draft behind and follow.
 - **Traffic-aware Autodrive**: Autodrive and cruise now keep to the
   right-hand lane (where same-direction traffic drives, so oncoming cars
   pass a full lane away instead of straddling the centreline) and follow

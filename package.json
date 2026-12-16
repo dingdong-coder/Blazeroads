@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 5173",
-    "test": "node --test tests/road.test.js tests/dynamics.test.js tests/drafting.test.js tests/autodrive.test.js",
+    "test": "node --test tests/road.test.js tests/dynamics.test.js tests/drafting.test.js tests/autodrive.test.js tests/trafficFollow.test.js",
     "sweep": "node tests/seed-sweep.mjs"
   },
   "dependencies": {
