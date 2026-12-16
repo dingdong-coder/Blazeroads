@@ -1,0 +1,356 @@
+// Blazeroads — synthesised audio (Web Audio, no assets).
+// Graph: engineFilter/engineGain, windGain, tyreGain -> master -> destination.
+// The context is created lazily by unlock() (call from a user gesture); a
+// one-time pointerdown/keydown listener also unlocks/resumes. With no
+// AudioContext (headless) every method is a safe no-op.
+
+function clamp01(v) {
+  if (typeof v !== 'number' || Number.isNaN(v)) return 0;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+export function createAudio() {
+  let ctx = null;
+  let master = null;
+  let engineFilter = null;
+  let engineGain = null;
+  let oscSaw = null;
+  let oscSub = null;
+  let subGain = null;
+  let windGain = null;
+  let tyreLP = null;
+  let tyreBP = null;
+  let tyreGain = null;
+  let noiseBuffer = null;
+  let windSrc = null;
+  let tyreSrc = null;
+
+  const vols = { master: 0.8, engine: 0.7, wind: 0.6, tyre: 0.6 };
+  let muted = false;
+  let disposed = false;
+
+  // Latest requested state (kept even before the context exists, so build
+  // can seed the graph from it).
+  let pendingFreq = 55;
+  let pendingFilter = 400;
+  let rawEngine = 0;
+  let rawWind = 0;
+  let rawTyre = 0;
+  let storedSurface = 'road';
+  let screechActive = false;
+
+  // Last values sent to AudioParams; setEngine only re-sends on change.
+  let lastFreq = -1e9;
+  let lastFilter = -1e9;
+  let lastEngineGain = -1e9;
+  let lastWindGain = -1e9;
+  let lastTyreGain = -1e9;
+  let lastMaster = -1e9;
+  let lastTyreBP = -1e9;
+  let lastTyreLP = -1e9;
+  let lastTyreRate = -1e9;
+  let appliedSurface = null;
+  let appliedScreech = false;
+
+  // Tyre timbre targets, resolved by tyreParams().
+  let tgtTyreBP = 900;
+  let tgtTyreLP = 7000;
+  let tgtTyreRate = 0.85;
+
+  function tyreParams() {
+    if (storedSurface === 'offroad') {
+      tgtTyreBP = 900;
+      tgtTyreLP = 500;
+      tgtTyreRate = 0.7;
+    } else if (storedSurface === 'snow') {
+      tgtTyreBP = 700;
+      tgtTyreLP = 3500;
+      tgtTyreRate = 0.95;
+    } else {
+      tgtTyreBP = 900;
+      tgtTyreLP = 7000;
+      tgtTyreRate = 0.85;
+    }
+    if (screechActive) tgtTyreBP = 1600;
+  }
+
+  function applyMaster() {
+    if (!ctx || !master) return;
+    const target = muted ? 0 : vols.master;
+    if (Math.abs(target - lastMaster) > 0.001) {
+      master.gain.setTargetAtTime(target, ctx.currentTime, 0.03);
+      lastMaster = target;
+    }
+  }
+
+  function applyGains() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tEngine = rawEngine * vols.engine;
+    if (Math.abs(tEngine - lastEngineGain) > 0.003) {
+      engineGain.gain.setTargetAtTime(tEngine, now, 0.045);
+      lastEngineGain = tEngine;
+    }
+    const tWind = rawWind * vols.wind;
+    if (Math.abs(tWind - lastWindGain) > 0.003) {
+      windGain.gain.setTargetAtTime(tWind, now, 0.05);
+      lastWindGain = tWind;
+    }
+    const tTyre = rawTyre * vols.tyre;
+    if (Math.abs(tTyre - lastTyreGain) > 0.003) {
+      tyreGain.gain.setTargetAtTime(tTyre, now, 0.045);
+      lastTyreGain = tTyre;
+    }
+  }
+
+  function applyEngineTone() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (Math.abs(pendingFreq - lastFreq) > 0.6) {
+      oscSaw.frequency.setTargetAtTime(pendingFreq, now, 0.05);
+      oscSub.frequency.setTargetAtTime(pendingFreq, now, 0.05);
+      lastFreq = pendingFreq;
+    }
+    if (Math.abs(pendingFilter - lastFilter) > 6) {
+      engineFilter.frequency.setTargetAtTime(pendingFilter, now, 0.05);
+      lastFilter = pendingFilter;
+    }
+  }
+
+  // Tyre filter/rate only change on a surface or screech-category change.
+  function applyTyreTimbre() {
+    if (!ctx) return;
+    tyreParams();
+    const now = ctx.currentTime;
+    if (Math.abs(tgtTyreBP - lastTyreBP) > 1) {
+      tyreBP.frequency.setTargetAtTime(tgtTyreBP, now, 0.06);
+      lastTyreBP = tgtTyreBP;
+    }
+    if (Math.abs(tgtTyreLP - lastTyreLP) > 1) {
+      tyreLP.frequency.setTargetAtTime(tgtTyreLP, now, 0.06);
+      lastTyreLP = tgtTyreLP;
+    }
+    if (Math.abs(tgtTyreRate - lastTyreRate) > 0.001) {
+      tyreSrc.playbackRate.setTargetAtTime(tgtTyreRate, now, 0.06);
+      lastTyreRate = tgtTyreRate;
+    }
+    appliedSurface = storedSurface;
+    appliedScreech = screechActive;
+  }
+
+  function build() {
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      ctx = new AC();
+
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : vols.master;
+      lastMaster = master.gain.value;
+      master.connect(ctx.destination);
+
+      // Engine: saw + sub-octave square -> lowpass -> engineGain.
+      engineFilter = ctx.createBiquadFilter();
+      engineFilter.type = 'lowpass';
+      engineFilter.frequency.value = pendingFilter;
+      engineFilter.Q.value = 0.7;
+      lastFilter = pendingFilter;
+
+      engineGain = ctx.createGain();
+      engineGain.gain.value = rawEngine * vols.engine;
+      lastEngineGain = engineGain.gain.value;
+
+      oscSaw = ctx.createOscillator();
+      oscSaw.type = 'sawtooth';
+      oscSaw.frequency.value = pendingFreq;
+      oscSub = ctx.createOscillator();
+      oscSub.type = 'square';
+      oscSub.frequency.value = pendingFreq;
+      oscSub.detune.value = -1205;
+      subGain = ctx.createGain();
+      subGain.gain.value = 0.45;
+      lastFreq = pendingFreq;
+
+      oscSaw.connect(engineFilter);
+      oscSub.connect(subGain);
+      subGain.connect(engineFilter);
+      engineFilter.connect(engineGain);
+      engineGain.connect(master);
+      oscSaw.start();
+      oscSub.start();
+
+      // Shared 2 s white-noise buffer for wind and tyre.
+      const len = Math.floor(ctx.sampleRate * 2);
+      noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+      // Wind: noise -> bandpass 400 Hz Q0.6 -> windGain.
+      windSrc = ctx.createBufferSource();
+      windSrc.buffer = noiseBuffer;
+      windSrc.loop = true;
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 400;
+      windFilter.Q.value = 0.6;
+      windGain = ctx.createGain();
+      windGain.gain.value = rawWind * vols.wind;
+      lastWindGain = windGain.gain.value;
+      windSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(master);
+      windSrc.start();
+
+      // Tyre: noise -> lowpass -> bandpass -> tyreGain.
+      tyreParams();
+      tyreSrc = ctx.createBufferSource();
+      tyreSrc.buffer = noiseBuffer;
+      tyreSrc.loop = true;
+      tyreSrc.playbackRate.value = tgtTyreRate;
+      lastTyreRate = tgtTyreRate;
+      tyreLP = ctx.createBiquadFilter();
+      tyreLP.type = 'lowpass';
+      tyreLP.frequency.value = tgtTyreLP;
+      tyreLP.Q.value = 0.7;
+      lastTyreLP = tgtTyreLP;
+      tyreBP = ctx.createBiquadFilter();
+      tyreBP.type = 'bandpass';
+      tyreBP.frequency.value = tgtTyreBP;
+      tyreBP.Q.value = 1;
+      lastTyreBP = tgtTyreBP;
+      tyreGain = ctx.createGain();
+      tyreGain.gain.value = rawTyre * vols.tyre;
+      lastTyreGain = tyreGain.gain.value;
+      tyreSrc.connect(tyreLP);
+      tyreLP.connect(tyreBP);
+      tyreBP.connect(tyreGain);
+      tyreGain.connect(master);
+      tyreSrc.start();
+      appliedSurface = storedSurface;
+      appliedScreech = screechActive;
+
+      return true;
+    } catch (e) {
+      ctx = null;
+      master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
+      windGain = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
+      windSrc = tyreSrc = null;
+      return false;
+    }
+  }
+
+  function unlock() {
+    if (disposed) return;
+    if (!ctx && !build()) return;
+    if (ctx.state === 'suspended') {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) { /* headless / not allowed yet */ }
+    }
+  }
+
+  // Auto-unlock/resume on the first user gesture.
+  let gestureHandler = null;
+  function removeGestureListeners() {
+    if (gestureHandler && typeof globalThis.removeEventListener === 'function') {
+      globalThis.removeEventListener('pointerdown', gestureHandler);
+      globalThis.removeEventListener('keydown', gestureHandler);
+    }
+    gestureHandler = null;
+  }
+  if (typeof globalThis.addEventListener === 'function') {
+    gestureHandler = () => unlock();
+    try {
+      globalThis.addEventListener('pointerdown', gestureHandler, { once: true });
+      globalThis.addEventListener('keydown', gestureHandler, { once: true });
+    } catch (e) {
+      try {
+        globalThis.addEventListener('pointerdown', gestureHandler);
+        globalThis.addEventListener('keydown', gestureHandler);
+      } catch (e2) { /* no DOM */ }
+    }
+  }
+
+  function setEngine(opts) {
+    if (disposed || !opts) return;
+    const sf = clamp01(opts.speedFrac);
+    const th = clamp01(opts.throttle);
+    const surface = typeof opts.surface === 'string' ? opts.surface : 'road';
+    const screech = clamp01(opts.screech);
+
+    // Fake gearbox: 5 bands, rpmFrac cycles 0.25 -> 0.85 within each band.
+    const gearPos = sf * 5;
+    let gear = Math.floor(gearPos);
+    if (gear > 4) gear = 4;
+    let local = gearPos - gear;
+    if (sf >= 1) local = 1;
+    if (local > 1) local = 1;
+    const rpmFrac = 0.25 + local * 0.6;
+
+    let freq = 55 + rpmFrac * 140;
+    const idle = th < 0.08 && sf < 0.04;
+    if (idle) freq = 50;
+    pendingFreq = freq;
+
+    let filterFreq = 300 + local * 600;
+    if (sf > 0.85) filterFreq += ((sf - 0.85) / 0.15) * 300; // boost opens it
+    pendingFilter = filterFreq;
+
+    // Raw channel levels (channel volume is applied in applyGains()).
+    rawEngine = idle ? 0.1 : 0.22 + 0.45 * th + 0.3 * sf;
+    rawWind = Math.pow(sf, 1.6) * 0.5;
+
+    let tRaw = 0.1 * sf;
+    if (surface === 'offroad') tRaw *= 2.2;
+    else if (surface === 'snow') tRaw *= 1.3;
+    screechActive = screech > 0.02;
+    if (screechActive) tRaw = tRaw * (1 + screech * 1.2) + screech * 0.1 * sf;
+    rawTyre = tRaw > 1 ? 1 : tRaw;
+    storedSurface = surface;
+
+    if (!ctx) return;
+    applyEngineTone();
+    applyGains();
+    if (surface !== appliedSurface || screechActive !== appliedScreech) {
+      applyTyreTimbre();
+    }
+  }
+
+  function setMuted(b) {
+    if (disposed) return;
+    muted = !!b;
+    applyMaster();
+  }
+
+  function setVolume(channel, v) {
+    if (disposed) return;
+    if (channel !== 'master' && channel !== 'engine' &&
+        channel !== 'wind' && channel !== 'tyre') return;
+    if (typeof v !== 'number' || Number.isNaN(v)) return;
+    vols[channel] = v < 0 ? 0 : v > 1 ? 1 : v;
+    if (!ctx) return;
+    if (channel === 'master') applyMaster();
+    else applyGains();
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    removeGestureListeners();
+    if (ctx) {
+      try { if (oscSaw) oscSaw.stop(); } catch (e) { /* already stopped */ }
+      try { if (oscSub) oscSub.stop(); } catch (e) { /* already stopped */ }
+      try { if (windSrc) windSrc.stop(); } catch (e) { /* already stopped */ }
+      try { if (tyreSrc) tyreSrc.stop(); } catch (e) { /* already stopped */ }
+      try {
+        const p = ctx.close();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) { /* already closed */ }
+    }
+    ctx = master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
+    windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
+  }
+
+  return { unlock, setEngine, setMuted, setVolume, dispose };
+}

@@ -1,0 +1,99 @@
+// Lightweight traffic: simple cars circulating on the road ribbon.
+// Same-direction cars use the right lane, oncoming cars the left —
+// like the player's car they pass through scenery (zen rules: no crashes).
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createRNG } from '../world/rng.js';
+
+const PAINTS = [0x446688, 0xc0c4c8, 0x70788089 & 0xffffff, 0x8a3324, 0x2e5e4e, 0xd8d3c3, 0x365f8a, 0x7a6a3a];
+
+function makeTrafficCar(rng) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  const paint = new THREE.MeshStandardMaterial({
+    color: PAINTS[rng.int(PAINTS.length)], roughness: 0.45, metalness: 0.4,
+  });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x141c26, roughness: 0.25, metalness: 0.3 });
+  const len = rng.range(4.1, 4.9);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.62, len, 3, 0.1), paint);
+  body.position.y = 0.62;
+  body.castShadow = true;
+  const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.52, len * 0.48, 3, 0.09), glass);
+  cabin.position.set(0, 1.12, len * 0.05);
+  cabin.castShadow = true;
+  group.add(body, cabin);
+  const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 14);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.95 });
+  const wheels = [];
+  for (const sx of [-0.82, 0.82]) for (const sz of [-len / 2 + 0.85, len / 2 - 0.85]) {
+    const w = new THREE.Mesh(wheelGeo, tyreMat);
+    w.position.set(sx, 0.33, sz);
+    group.add(w);
+    wheels.push(w);
+  }
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff2cf, emissive: 0xffdf9e, emissiveIntensity: 1.6, roughness: 0.4,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 1.2, roughness: 0.4,
+  });
+  for (const sx of [-0.6, 0.6]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.06), headMat);
+    h.position.set(sx, 0.72, -len / 2 - 0.02);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.06), tailMat);
+    t.position.set(sx, 0.72, len / 2 + 0.02);
+    group.add(h, t);
+  }
+  return { group, wheels };
+}
+
+export function createTraffic({ road, seed, count = 9 }) {
+  const group = new THREE.Group();
+  const rng = createRNG(seed).fork('traffic');
+  const agents = [];
+  for (let i = 0; i < count; i++) {
+    const { group: carGroup, wheels } = makeTrafficCar(rng);
+    group.add(carGroup);
+    const oncoming = i % 3 === 2; // every third car comes the other way
+    agents.push({
+      group: carGroup,
+      wheels,
+      s: 250 + i * 140 + rng.range(0, 80),
+      speed: oncoming ? rng.range(17, 25) : rng.range(15, 23),
+      dir: oncoming ? -1 : 1,
+      lane: oncoming ? -1.75 : 1.75,
+    });
+  }
+  return {
+    group,
+    update(dt, focusS) {
+      const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
+      for (const a of agents) {
+        a.s += a.dir * a.speed * stepDt;
+        const rel = a.s - focusS;
+        if (rel < -160 || rel > 1150) {
+          a.s = focusS + 650 + rng.range(0, 400);
+        }
+        const smp = road.sampleAt(a.s);
+        const hw = road.widthAt(a.s);
+        const lane = Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55);
+        a.group.position.set(
+          smp.x + smp.rightX * lane,
+          smp.y + 0.07,
+          smp.z + smp.rightZ * lane,
+        );
+        a.group.rotation.y = a.dir > 0 ? smp.heading : smp.heading + Math.PI;
+        const spin = (-a.speed * stepDt) / 0.33;
+        for (const w of a.wheels) w.rotation.x += spin;
+      }
+    },
+    dispose() {
+      group.traverse((o) => {
+        o.geometry?.dispose?.();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose?.());
+      });
+      group.clear();
+    },
+  };
+}

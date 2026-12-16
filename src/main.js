@@ -1,0 +1,625 @@
+// Blazeroads — lead integration. Simulation state is plain data; meshes are views.
+import * as THREE from 'three';
+import { createRNG, hashSeed } from './world/rng.js';
+import { createRoad } from './world/road.js';
+import { createTerrain } from './world/terrain.js';
+import { createProps } from './world/props.js';
+import { createRoadMesh } from './world/roadMesh.js';
+import { createEnvironment } from './world/environment.js';
+import { createVehicleState, stepVehicle, TOP_SPEED, BOOST_SPEED, VEHICLE_SPECS } from './vehicle/dynamics.js';
+import { createModelCar } from './vehicle/modelCar.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { createBike, createCoach } from './vehicle/vehicles.js';
+import { createTraffic } from './vehicle/traffic.js';
+import { computeAutodrive } from './vehicle/autodrive.js';
+import { createCameraRig } from './camera.js';
+import { createInput } from './input.js';
+import { createAudio } from './audio.js';
+import { createUI } from './ui.js';
+import { ROAD_STYLE_NAMES, SEASON_NAMES, TIME_NAMES } from './contracts.js';
+
+const SAVE_KEY = 'blazeroads-v1';
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// ---------- settings + persistence ----------
+const defaults = {
+  location: 'hills', roadStyle: 'normal', season: 'summer', timeOfDay: 'midday',
+  weather: 'clear', vehicle: 'coupe', drivetrain: 'awd',
+  speedFactor: 1, gripFactor: 1, quality: 'high', units: 'kmh',
+  volumeMaster: 0.8, volumeEngine: 0.7, volumeWind: 0.6, volumeTyre: 0.6,
+  reduceShake: false,
+};
+let profile = { totalDistanceM: 0, totalTimeS: 0 };
+let settings = { ...defaults };
+try {
+  const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+  if (saved) {
+    settings = { ...defaults, ...(saved.settings || {}) };
+    profile = { ...profile, ...(saved.profile || {}) };
+  }
+} catch { /* corrupt save → defaults */ }
+
+// ---------- seed / URL ----------
+function parseHash() {
+  const out = {};
+  try {
+    const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+    for (const [k, v] of params) out[k] = v;
+  } catch { /* ignore */ }
+  return out;
+}
+const hashParams = parseHash();
+let seed = hashParams.seed !== undefined ? hashSeed(hashParams.seed) : (Math.random() * 0xffffffff) >>> 0;
+if (hashParams.location) settings.location = hashParams.location;
+if (hashParams.roadStyle) settings.roadStyle = hashParams.roadStyle;
+if (hashParams.season) settings.season = hashParams.season;
+if (hashParams.time) settings.timeOfDay = hashParams.time;
+if (hashParams.weather) settings.weather = hashParams.weather;
+if (['coupe', 'bike', 'coach'].includes(hashParams.vehicle)) settings.vehicle = hashParams.vehicle;
+
+function seedCode() {
+  const loc = settings.location === 'offworld' ? 'O' : 'H';
+  const styleIdx = Math.max(0, ROAD_STYLE_NAMES.indexOf(settings.roadStyle));
+  return `${loc}${styleIdx}-${(seed >>> 0).toString(16).padStart(8, '0')}`;
+}
+let hashTimer = 0;
+function writeHash() {
+  const p = new URLSearchParams({
+    seed: (seed >>> 0).toString(16), location: settings.location,
+    roadStyle: settings.roadStyle, season: settings.season,
+    time: settings.timeOfDay, weather: settings.weather, vehicle: settings.vehicle,
+  });
+  history.replaceState(null, '', `#${p.toString()}`);
+}
+
+// ---------- renderer / scene ----------
+const container = $('scene');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  $('start-seed').textContent = 'WebGL is unavailable in this browser.';
+  throw e;
+}
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+container.appendChild(renderer.domElement);
+renderer.domElement.style.touchAction = 'none';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 4000);
+
+const QUALITY = {
+  low: { pixelRatio: 1, radiusChunks: 2, ahead: 420 },
+  medium: { pixelRatio: 1.25, radiusChunks: 3, ahead: 620 },
+  high: { pixelRatio: 1.5, radiusChunks: 3, ahead: 800 },
+  ultra: { pixelRatio: 2, radiusChunks: 4, ahead: 1050 },
+};
+function applyPixelRatio() {
+  const q = QUALITY[settings.quality] || QUALITY.high;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+}
+
+// ---------- environment (persists across world rebuilds) ----------
+const environment = createEnvironment(scene, renderer);
+if (environment.group) scene.add(environment.group);
+environment.setSeason?.(settings.season);
+environment.setTimeOfDay?.(settings.timeOfDay);
+environment.setWeather?.(settings.weather);
+
+// Image-based lighting from a downloaded Poly Haven HDRI (CC0): gives the
+// downloaded car paint/glass something real to reflect. Intensity follows
+// time-of-day/weather in the frame loop (scene.environmentIntensity).
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  new HDRLoader().load('/hdri/kloofendal_43d_clear_1k.hdr', (tex) => {
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = pmrem.fromEquirectangular(tex).texture;
+    tex.dispose();
+    pmrem.dispose();
+  }, undefined, (err) => console.warn('[blazeroads] HDRI failed to load:', err));
+}
+
+// ---------- world (road + terrain + props), rebuilt on seed/style/location ----------
+let road = null, terrain = null, props = null, roadMesh = null, traffic = null;
+// Per-vehicle physics specs live in dynamics.js (VEHICLE_SPECS): mass,
+// torque curve, gearing, tyre loads. main only selects by name.
+function disposeObject(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose?.();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose?.());
+  });
+}
+function createCarMesh() {
+  if (settings.vehicle === 'bike') return createBike(0x0f766e);
+  if (settings.vehicle === 'coach') return createCoach(0x2b6cb0);
+  return createModelCar(0xb3392e); // downloaded Ferrari GLB (procedural fallback while loading)
+}
+let car = createCarMesh();
+car.group.rotation.order = 'YXZ';
+scene.add(car.group);
+function swapVehicle() {
+  const wasLights = headlightsOn;
+  scene.remove(car.group);
+  disposeObject(car.group);
+  car = createCarMesh();
+  car.group.rotation.order = 'YXZ';
+  scene.add(car.group);
+  car.update?.(vehicle, 0, { offroad: false, slope: 0 });
+  setHeadlights(wasLights);
+}
+
+function buildWorld() {
+  if (terrain) { scene.remove(terrain.group); terrain.dispose?.(); terrain = null; }
+  if (props) { scene.remove(props.group); props.dispose?.(); props = null; }
+  if (roadMesh) { scene.remove(roadMesh.group); roadMesh.dispose?.(); roadMesh = null; }
+  if (traffic) { scene.remove(traffic.group); traffic.dispose?.(); traffic = null; }
+  const q = QUALITY[settings.quality] || QUALITY.high;
+  road = createRoad(seed, settings.roadStyle);
+  road.ensureAhead(0, q.ahead + 400);
+  terrain = createTerrain({
+    road, seed, biome: settings.location, season: settings.season,
+    chunkSize: 100, radiusChunks: q.radiusChunks,
+  });
+  scene.add(terrain.group);
+  props = createProps({ road, terrain, seed, biome: settings.location, season: settings.season });
+  scene.add(props.group);
+  roadMesh = createRoadMesh(road);
+  scene.add(roadMesh.group);
+  traffic = createTraffic({ road, seed });
+  scene.add(traffic.group);
+  // warm the streamed chunks before first frame
+  for (let i = 0; i < 30; i++) terrain.update(0, 0, 0);
+  resetCarToRoad(0, 0);
+}
+
+// ---------- vehicle ----------
+const vehicle = createVehicleState();
+let carS = 0;
+let odometerM = 0;
+function groundInfo(x, z, heading, hintS) {
+  const near = road.nearest(x, z, hintS);
+  const halfW = road.widthAt(near.s);
+  const onRoad = Math.abs(near.lat) <= halfW + 0.4;
+  let y, slope;
+  if (onRoad) {
+    y = near.y;
+    slope = near.slope ?? road.sampleAt(near.s).slope;
+  } else {
+    y = terrain.heightAt(x, z);
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    slope = (terrain.heightAt(x + fx * 2, z + fz * 2) - terrain.heightAt(x - fx * 2, z - fz * 2)) / 4;
+  }
+  return { near, halfW, onRoad, y, slope };
+}
+function resetCarToRoad(s, keepSpeed) {
+  const smp = road.sampleAt(s);
+  vehicle.x = smp.x; vehicle.z = smp.z; vehicle.y = smp.y;
+  vehicle.heading = smp.heading;
+  const sp = keepSpeed ? clamp(vehicle.speed, 0, 12) : 0;
+  vehicle.speed = sp;
+  vehicle.latSpeed = 0;
+  vehicle.vx = -Math.sin(smp.heading) * sp;
+  vehicle.vz = -Math.cos(smp.heading) * sp;
+  vehicle.yawRate = 0;
+  carS = s;
+  vehicle.s = s;
+}
+
+// ---------- camera / input / audio / ui ----------
+const rig = createCameraRig(camera, {
+  groundAt: (x, z) => (terrain ? terrain.heightAt(x, z) : 0),
+});
+rig.attach?.(renderer.domElement);
+rig.setMode?.('cine');
+
+const input = createInput();
+const audio = createAudio();
+const ui = createUI();
+ui.setHUDVisible?.(true); // unhide #hud (starts hidden in HTML); CSS gates on is-driving
+input.attachTouch?.({
+  steer: $('touch-steer'), throttle: $('touch-throttle'),
+  boost: $('touch-boost'), handbrake: $('touch-handbrake'),
+});
+if (input.onAction !== undefined) input.onAction = onAction;
+ui.onSetting = onSetting;
+ui.onButton = onButton;
+for (const [k, v] of Object.entries(settings)) { try { ui.setSetting?.(k, v); } catch { /* noop */ } }
+
+let started = false;
+let paused = false;
+let muted = false;
+let headlightsOn = false;
+let assistMode = 'off'; // off | autodrive | autosteer | autospeed
+let cruiseSpeed = 23;
+let lockSteering = false;
+let hudVisible = true;
+
+function applyAudioVolumes() {
+  audio.setVolume?.('master', muted ? 0 : settings.volumeMaster);
+  audio.setVolume?.('engine', settings.volumeEngine);
+  audio.setVolume?.('wind', settings.volumeWind);
+  audio.setVolume?.('tyre', settings.volumeTyre);
+}
+applyAudioVolumes();
+
+const SCENES = [
+  { season: 'spring', timeOfDay: 'sunrise', weather: 'clear' },
+  { season: 'summer', timeOfDay: 'midday', weather: 'clear' },
+  { season: 'summer', timeOfDay: 'sunset', weather: 'clear' },
+  { season: 'autumn', timeOfDay: 'sunset', weather: 'cloudy' },
+  { season: 'winter', timeOfDay: 'midday', weather: 'cloudy' },
+  { season: 'winter', timeOfDay: 'sunset', weather: 'clear' },
+  { season: 'spring', timeOfDay: 'midday', weather: 'clear' },
+  { season: 'summer', timeOfDay: 'night', weather: 'clear' },
+  { season: 'winter', timeOfDay: 'night', weather: 'cloudy' },
+  { season: 'autumn', timeOfDay: 'midday', weather: 'clear' },
+  { season: 'spring', timeOfDay: 'sunset', weather: 'cloudy' },
+  { season: 'winter', timeOfDay: 'sunrise', weather: 'clear' },
+];
+let sceneIdx = 1;
+function applyScene(idx) {
+  sceneIdx = ((idx % SCENES.length) + SCENES.length) % SCENES.length;
+  const sc = SCENES[sceneIdx];
+  settings.season = sc.season; settings.timeOfDay = sc.timeOfDay; settings.weather = sc.weather;
+  environment.setSeason?.(sc.season);
+  environment.setTimeOfDay?.(sc.timeOfDay);
+  environment.setWeather?.(sc.weather);
+  terrain?.setSeason?.(sc.season);
+  props?.setSeason?.(sc.season);
+  ui.setSetting?.('season', sc.season);
+  ui.setSetting?.('timeOfDay', sc.timeOfDay);
+  ui.setSetting?.('weather', sc.weather);
+  updateHeadlightDefault();
+}
+function updateHeadlightDefault() {
+  const dark = settings.timeOfDay === 'night' || settings.timeOfDay === 'sunset';
+  setHeadlights(dark);
+}
+function setHeadlights(on) {
+  headlightsOn = on;
+  car.setHeadlights?.(on);
+}
+
+function onAction(action) {
+  if (!started && action !== 'pause') return;
+  switch (action) {
+    case 'reset': resetCarToRoad(carS, true); rig.reset?.(); break;
+    case 'camera': rig.cycleMode?.(); break;
+    case 'cine': rig.setMode?.(rig.mode === 'cine' ? 'chase' : 'cine'); break;
+    case 'sceneNext': applyScene(sceneIdx + 1); break;
+    case 'scenePrev': applyScene(sceneIdx - 1); break;
+    case 'weatherNext': applyScene(sceneIdx + 1); break;
+    case 'weatherPrev': applyScene(sceneIdx - 1); break;
+    case 'autodrive':
+      assistMode = assistMode === 'off' ? 'autodrive' : 'off';
+      ui.setAutodriveMode?.(assistMode === 'off' ? null : assistMode);
+      break;
+    case 'autodriveCycle': {
+      const order = ['off', 'autodrive', 'autosteer', 'autospeed'];
+      assistMode = order[(order.indexOf(assistMode) + 1) % order.length];
+      ui.setAutodriveMode?.(assistMode === 'off' ? null : assistMode);
+      break;
+    }
+    case 'cruise':
+      assistMode = assistMode === 'autospeed' ? 'off' : 'autospeed';
+      ui.setAutodriveMode?.(assistMode === 'off' ? null : assistMode);
+      break;
+    case 'cruiseUp': cruiseSpeed = clamp(cruiseSpeed + 2, 6, 45); break;
+    case 'cruiseDown': cruiseSpeed = clamp(cruiseSpeed - 2, 6, 45); break;
+    case 'headlights': setHeadlights(!headlightsOn); break;
+    case 'hideUI':
+      hudVisible = !hudVisible;
+      ui.setHUDVisible?.(hudVisible);
+      break;
+    case 'lockSteering': lockSteering = !lockSteering; break;
+    case 'mute':
+      muted = !muted;
+      audio.setMuted?.(muted);
+      break;
+    case 'pause': togglePause(); break;
+  }
+}
+
+function togglePause(force) {
+  if (!started) return;
+  paused = force !== undefined ? force : !paused;
+  ui.showPause?.(paused, `${(odometerM / 1000).toFixed(2)} km driven · seed ${seedCode()}`);
+  if (paused) saveAll();
+}
+
+function onButton(name) {
+  if (name === 'drive') {
+    started = true;
+    ui.hideStart?.();
+    rig.setMode?.('chase');
+    audio.unlock?.();
+    applyAudioVolumes();
+  } else if (name === 'randomSeed' || name === 'newSeed') {
+    newRandomDrive();
+  } else if (name === 'pause') {
+    togglePause();
+  } else if (name === 'resume') {
+    togglePause(false);
+  } else if (name === 'mute') {
+    muted = !muted;
+    audio.setMuted?.(muted);
+  } else if (name === 'camera') {
+    rig.cycleMode?.();
+  } else if (name === 'seedApply') {
+    const el = $('seed-input');
+    const val = el ? el.value.trim() : '';
+    if (val) {
+      seed = hashSeed(val);
+      buildWorld();
+      ui.setSeedCode?.(seedCode());
+      writeHash();
+      saveAll();
+    }
+  } else if (name === 'copyLink') {
+    writeHash();
+  }
+}
+function newRandomDrive() {
+  seed = (Math.random() * 0xffffffff) >>> 0;
+  const rng = createRNG(seed);
+  settings.roadStyle = ROAD_STYLE_NAMES[rng.int(ROAD_STYLE_NAMES.length)];
+  settings.season = SEASON_NAMES[rng.int(SEASON_NAMES.length)];
+  settings.timeOfDay = TIME_NAMES[rng.int(TIME_NAMES.length)];
+  settings.weather = rng.next() < 0.3 ? 'cloudy' : 'clear';
+  ui.setSetting?.('roadStyle', settings.roadStyle);
+  ui.setSetting?.('season', settings.season);
+  ui.setSetting?.('timeOfDay', settings.timeOfDay);
+  ui.setSetting?.('weather', settings.weather);
+  environment.setSeason?.(settings.season);
+  environment.setTimeOfDay?.(settings.timeOfDay);
+  environment.setWeather?.(settings.weather);
+  buildWorld();
+  ui.setSeedCode?.(seedCode());
+  writeHash();
+  saveAll();
+}
+
+function onSetting(key, value) {
+  settings[key] = value;
+  switch (key) {
+    case 'location':
+    case 'roadStyle':
+      buildWorld();
+      ui.setSeedCode?.(seedCode());
+      break;
+    case 'season':
+      environment.setSeason?.(value); terrain?.setSeason?.(value); props?.setSeason?.(value);
+      break;
+    case 'timeOfDay':
+      environment.setTimeOfDay?.(value); updateHeadlightDefault();
+      break;
+    case 'weather':
+      environment.setWeather?.(value);
+      break;
+    case 'speedFactor':
+    case 'gripFactor':
+    case 'drivetrain':
+      break;
+    case 'vehicle':
+      swapVehicle();
+      break;
+    case 'quality':
+      applyPixelRatio();
+      onResize();
+      buildWorld();
+      break;
+    case 'units':
+      $('speed-unit') && ($('speed-unit').textContent = value === 'mph' ? 'mph' : 'km/h');
+      break;
+    case 'volumeMaster':
+      settings.volumeMaster = value;
+      if (!muted) audio.setVolume?.('master', value);
+      break;
+    case 'volumeEngine': audio.setVolume?.('engine', value); break;
+    case 'volumeWind': audio.setVolume?.('wind', value); break;
+    case 'volumeTyre': audio.setVolume?.('tyre', value); break;
+    case 'reduceShake': rig.setReduceShake?.(value); break;
+  }
+  ui.setSeedCode?.(seedCode());
+}
+
+let saveTimer = 0;
+function saveAll() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ settings, profile }));
+  } catch { /* storage unavailable */ }
+}
+window.addEventListener('beforeunload', saveAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveAll(); });
+
+// ---------- resize ----------
+function onResize() {
+  const w = container.clientWidth || window.innerWidth;
+  const h = container.clientHeight || window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', onResize);
+
+// ---------- main loop ----------
+buildWorld();
+applyPixelRatio();
+onResize();
+ui.setSeedCode?.(seedCode());
+updateHeadlightDefault();
+rig.setReduceShake?.(settings.reduceShake);
+
+const timer = typeof THREE.Timer === 'function' ? new THREE.Timer() : null;
+timer?.connect?.(document);
+let lastNow = performance.now();
+let accumulator = 0;
+const STEP = 1 / 60;
+let firstFrame = true;
+
+function simStep(dt) {
+  const raw = input.getState();
+  let { throttle, brake, steer, boost, handbrake } = raw;
+  vehicle.s = carS;
+
+  if (assistMode === 'autodrive' || assistMode === 'autosteer') {
+    const auto = computeAutodrive(vehicle, road, { cruiseSpeed });
+    steer = auto.steer;
+    if (assistMode === 'autodrive') {
+      throttle = clamp((auto.targetSpeed - vehicle.speed) / 6, 0, 1);
+      brake = vehicle.speed > auto.targetSpeed + 5
+        ? clamp((vehicle.speed - auto.targetSpeed) / 10, 0, 1) * 0.8 : 0;
+      boost = false;
+    }
+  } else if (assistMode === 'autospeed') {
+    throttle = clamp((cruiseSpeed - vehicle.speed) / 6, 0, 1);
+    if (vehicle.speed > cruiseSpeed + 6) brake = Math.max(brake, 0.5);
+  }
+  if (lockSteering) steer = 0;
+
+  const g = groundInfo(vehicle.x, vehicle.z, vehicle.heading, carS);
+  carS = g.near.s;
+  vehicle.s = carS;
+  const envSurface = environment.getSurface?.() || { grip: 1, drag: 0 };
+  const inWater = !g.onRoad && g.y < (terrain.waterLevel ?? -3) + 0.35;
+  const surface = {
+    grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1),
+    drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0),
+    slope: g.slope,
+    offroad: !g.onRoad,
+    drivetrain: settings.drivetrain,
+    vehicle: settings.vehicle,
+  };
+  const prevSpeed = vehicle.speed;
+  stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
+
+  // ground the car (dynamics is planar; height comes from road/terrain)
+  const g2 = groundInfo(vehicle.x, vehicle.z, vehicle.heading, carS);
+  carS = g2.near.s;
+  vehicle.s = carS;
+  vehicle.y = g2.y;
+  vehicle._slope = g2.slope;
+  vehicle._onRoad = g2.onRoad;
+  vehicle._inWater = inWater && !g2.onRoad;
+
+  const travelled = Math.abs(vehicle.speed) * dt;
+  odometerM += travelled;
+  profile.totalDistanceM += travelled;
+  profile.totalTimeS += dt;
+  vehicle.accelLong = dt > 0 ? (vehicle.speed - prevSpeed) / dt : 0;
+}
+
+function frame() {
+  let dt;
+  if (timer) { timer.update(); dt = Math.min(Math.max(timer.getDelta(), 0), 0.1); }
+  else {
+    const now = performance.now();
+    dt = clamp((now - lastNow) / 1000, 0, 0.1);
+    lastNow = now;
+  }
+
+  if (started && !paused) {
+    accumulator += dt * settings.speedFactor;
+    let n = 0;
+    while (accumulator >= STEP && n < 6) {
+      simStep(STEP);
+      accumulator -= STEP;
+      n++;
+    }
+    if (n === 6) accumulator = 0;
+  }
+
+  // stream world around the car
+  const q = QUALITY[settings.quality] || QUALITY.high;
+  road.ensureAhead(carS + 60, q.ahead);
+  terrain.update(vehicle.x, vehicle.z, carS);
+  roadMesh.update(carS);
+  props.update({ x: vehicle.x, z: vehicle.z, y: vehicle.y, s: carS, heading: vehicle.heading });
+  traffic?.update(dt, carS);
+
+  // car view (slope pitch is handled inside car.js via surface.slope)
+  car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0 });
+  car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
+
+  // environment + camera
+  environment.update?.(dt, { x: vehicle.x, z: vehicle.z, y: vehicle.y });
+  const speedFrac = clamp(Math.abs(vehicle.speed) / TOP_SPEED, 0, 1.4);
+  rig.update?.(dt, vehicle, {
+    speedFrac,
+    boosting: Boolean(input.getState().boost) && vehicle.speed > 4,
+    steer: vehicle.steer || 0,
+  });
+  if (!vehicle._onRoad && Math.abs(vehicle.speed) > 6) rig.addTrauma?.(dt * 0.12);
+
+  // audio
+  if (started) {
+    audio.setEngine?.({
+      speedFrac: clamp(Math.abs(vehicle.speed) / BOOST_SPEED, 0, 1),
+      throttle: vehicle.throttleVis || 0,
+      surface: vehicle._inWater ? 'offroad' : vehicle._onRoad ? 'road' : 'offroad',
+      screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
+    });
+  }
+
+  // HDRI ambience by time/weather + drifting water normals
+  const envBase = { sunrise: 0.5, midday: 0.95, sunset: 0.38, night: 0.07 }[settings.timeOfDay] ?? 0.9;
+  scene.environmentIntensity = envBase * (settings.weather === 'cloudy' ? 0.55 : 1);
+  const waterNor = terrain.water?.material?.normalMap;
+  if (waterNor) {
+    const t = performance.now() / 1000;
+    waterNor.offset.set((t * 0.008) % 1, (t * 0.005) % 1);
+  }
+
+  // HUD (ui guards redundant writes)
+  const kmh = Math.abs(vehicle.speed) * 3.6;
+  const displaySpeed = settings.units === 'mph' ? kmh * 0.621371 : kmh;
+  ui.setSpeed?.(displaySpeed);
+  {
+    const spec = VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe;
+    ui.setTelemetry?.({
+      speed: displaySpeed,
+      speedMax: settings.units === 'mph' ? 175 : 280,
+      rpmFrac: clamp(((vehicle.rpm ?? spec.idleRpm) - spec.idleRpm) / (spec.redline - spec.idleRpm), 0, 1),
+      gear: vehicle.gear ?? 1,
+    });
+  }
+  ui.setDistance?.(odometerM / 1000);
+  ui.setSeedCode?.(seedCode());
+
+  // periodic persistence + URL
+  saveTimer += dt;
+  hashTimer += dt;
+  if (saveTimer > 4) {
+    saveTimer = 0;
+    saveAll();
+    // Bound memory on marathon drives: drop samples >250m behind the car.
+    if (carS > 400) road.pruneBefore(carS);
+  }
+  if (hashTimer > 4 && started) { hashTimer = 0; writeHash(); }
+
+  renderer.render(scene, camera);
+  if (firstFrame) {
+    firstFrame = false;
+    window.__blazeroads = {
+      ready: true,
+      getState: () => ({
+        speedKmh: Math.abs(vehicle.speed) * 3.6,
+        speed: vehicle.speed, distanceKm: odometerM / 1000, s: carS,
+        x: vehicle.x, z: vehicle.z, heading: vehicle.heading,
+        seedCode: seedCode(), assistMode, cameraMode: rig.mode,
+        lat: vehicle.latSpeed || 0,
+      }),
+      renderer, scene, camera, vehicle, road,
+      setTimeOfDay: (t) => onSetting('timeOfDay', t),
+      setSeason: (s) => onSetting('season', s),
+      setWeather: (w) => onSetting('weather', w),
+      drive: () => onButton('drive'),
+    };
+  }
+}
+renderer.setAnimationLoop(frame);

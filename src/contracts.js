@@ -1,0 +1,136 @@
+// Blazeroads — frozen inter-module contracts (Wave 0).
+// Every subagent codes against this file. The lead (main.js) integrates
+// against exactly these shapes. If you need a change, note it in your
+// summary instead of silently diverging.
+//
+// DIRECTION / HEADING CONVENTION (critical — read twice):
+//   heading θ (radians), three.js world: +x east, +z toward viewer (south), y up.
+//   forward(x,z) = (-sin θ, -cos θ)   // θ=0 faces -z ("north")
+//   right(x,z)   = ( cos θ, -sin θ)   // θ=0 → +x (east)
+//   A mesh modelled facing -z needs rotation.y = θ.
+//   Steering RIGHT (D key, steer input +1) DECREASES θ.
+//   Road curvature κ > 0 means turning RIGHT, so dθ/ds = -κ.
+//   Lateral offset > 0 means RIGHT of the centreline.
+
+export function headingForward(theta) {
+  return { x: -Math.sin(theta), z: -Math.cos(theta) };
+}
+
+export function headingRight(theta) {
+  return { x: Math.cos(theta), z: -Math.sin(theta) };
+}
+
+export const ROAD_STYLE_NAMES = ["straight", "casual", "normal", "winding"];
+export const SEASON_NAMES = ["spring", "summer", "autumn", "winter"];
+export const TIME_NAMES = ["sunrise", "midday", "sunset", "night"];
+export const WEATHER_NAMES = ["clear", "cloudy"];
+export const BIOME_NAMES = ["hills", "offworld"];
+
+// ---- RNG (src/world/rng.js) -------------------------------------------------
+// createRNG(seed: number|string) → {
+//   next(): number in [0,1),
+//   int(n): integer in [0,n),
+//   range(min,max), sign(): -1|1, pick(arr),
+//   fork(label: string): RNG   // derived child stream, stable per label
+//   get state(): number
+// }
+// hashSeed(string|number): number  (uint32-safe)
+
+// ---- Road (src/world/road.js, PURE — no three.js import) -------------------
+// createRoad(seed, styleName) → road object with:
+//   road.style, road.preset, road.seed (uint32), road.step (≈10m)
+//   road.samples: Array<{s,x,y,z,heading,curv}>
+//   road.ensureAhead(s, aheadMeters): void   // generate until samples cover s+ahead
+//   road.pruneBefore(s): void                // drop samples far behind (keep ≥250m)
+//   road.sampleAt(s) → {s,x,y,z,heading,dirX,dirZ,rightX,rightZ,curv,slope}
+//   road.pointAhead(s, dist) → same as sampleAt(s+dist)
+//   road.nearest(x, z, hintS?) → {s,x,y,z,heading,lat,dist}  // lat>0 = right of line
+//   road.widthAt(s) → halfWidth meters (preset width + gentle variation)
+// Presets must differ mainly in curvature amplitude/frequency, slope, width.
+// Elevation: smoothed, slope-clamped; first sample at origin heading 0, y=0.
+
+// ---- Terrain (src/world/terrain.js, imports three) -------------------------
+// createTerrain({road, seed, biome, season, chunkSize=100, radiusChunks=3})
+//   → terrain object with:
+//   terrain.group (THREE.Group, add to scene)
+//   terrain.heightAt(x,z) → ground height INCLUDING road-corridor blend
+//   terrain.baseHeightAt(x,z) → raw noise height (no road blend)
+//   terrain.update(focusX, focusZ): void  // streams chunks around focus (time-sliced ok)
+//   terrain.setSeason(season), terrain.setBiome(biome)  // recolour; rebuild allowed
+//   terrain.waterLevel (number)
+//   terrain.dispose()
+// Pure helpers also exported for tests: makeNoise2D(seed), BIOME_PARAMS.
+
+// ---- Props (src/world/props.js, imports three) ------------------------------
+// createProps({road, terrain, seed, biome, season}) → {
+//   group, update(focus:{x,z,y,s,heading}) , setSeason(season), setBiome(biome), dispose()
+// }
+// InstancedMesh pools only (trees, rocks, fence posts). No per-frame allocation.
+//
+// ---- Environment (src/world/environment.js, imports three) ------------------
+// createEnvironment(scene) → {
+//   group, sun (DirectionalLight, castShadow, follows via update),
+//   setSeason(s), setTimeOfDay(t), setWeather(w),
+//   getSurface() → { grip, drag, precipitation: 'none'|'rain'|'snow', fogDensity },
+//   update(dt, focus:{x,z,y})  // sun follows focus, clouds drift, particles recycle
+//   PALETTES exported: PALETTES[season][time][weather] = { sky, horizon, fog,
+//     fogDensity, sunColor, sunIntensity, sunDir {x,y,z}, hemiSky, hemiGround,
+//     hemiIntensity, cloud }
+// }
+// Sky dome shader + stars + cloud instances + precipitation Points live here.
+//
+// ---- Vehicle dynamics (src/vehicle/dynamics.js, PURE — no three.js) --------
+// createVehicleState(overrides?) → {
+//   x,z,y, heading, vx,vz, speed (forward m/s, signed), steer (current angle rad),
+//   yawRate, wheelSpin, throttleVis, brakeVis
+// }
+// stepVehicle(state, input, dt, surface) → mutates state, returns state
+//   input: { throttle:0..1, brake:0..1, steer:-1..1, boost:boolean, handbrake:boolean }
+//   surface: { grip:0..1.6, drag:0..1, slope: number (rise along forward, tan), offroad:boolean }
+// constants exported: TOP_SPEED, BOOST_SPEED, REVERSE_SPEED, WHEELBASE…
+//
+// ---- Car model (src/vehicle/car.js, imports three) --------------------------
+// createCar(color?) → {
+//   group, setPaint(hex), setBrake(on), setHeadlights(on),
+//   headlightAnchors: [Object3D, Object3D], update(state, dt, surface)
+//   // update spins/steers wheels, body roll/pitch/suspension from state
+// }
+//
+// ---- Autodrive (src/vehicle/autodrive.js, PURE) -------------------------------
+// computeAutodrive(state, road, opts?) → { steer:-1..1, targetSpeed }
+//   pure-pursuit toward point ahead; braking distance from curvature ahead.
+//
+// ---- Camera (src/camera.js, imports three) ----------------------------------
+// createCameraRig(camera, { groundAt }) → {
+//   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),
+//   addTrauma(amount), onPointerDrag…, 
+// }
+//   state: vehicle state; extras: { speedFrac, boosting, cinematic }
+//   Modes: 'chase' | 'hood' | 'cockpit' | 'cine' (free-look offsets internal)
+//
+// ---- Input (src/input.js, DOM) -----------------------------------------------
+// createInput() → {
+//   getState() → { throttle, brake, steer, boost, handbrake },  // polls gamepad too
+//   onAction: null | ((action:string)=>void),  // 'reset','camera','weatherNext',
+//     // 'weatherPrev','sceneNext','scenePrev','autodrive','cruise','headlights',
+//     // 'cine','hideUI','pause','mute','cruiseUp','cruiseDown'
+//   attachTouch(els), dispose()
+// }
+//
+// ---- Audio (src/audio.js) -----------------------------------------------------
+// createAudio() → { unlock(), setEngine({speedFrac,throttle,surface}), setMuted(b),
+//                   setVolume(channel, v01), dispose() }
+//   channels: 'master' | 'engine' | 'wind' | 'tyre'
+//
+// ---- UI (src/ui.js + index.html + src/style.css) ------------------------------
+// createUI(callbacks) → {
+//   showStart(seedCode), hideStart(),
+//   setSpeed(kmh), setDistance(km), setSeedCode(code),
+//   setAutodriveMode(mode), showPause(bool), setHUDVisible(bool),
+//   onSetting: assigned by main → (key, value) => void
+//   getSettings() → settings object (mirror of panel controls)
+// }
+// Setting keys: quality ('low'|'medium'|'high'|'ultra'), units ('kmh'|'mph'),
+//   speedFactor, gripFactor, volumeMaster, volumeEngine, volumeWind, volumeTyre,
+//   reduceShake (bool), location, roadStyle, season, timeOfDay, weather, vehicle
+// Element IDs are the contract — see index.html spec in the UI subagent brief.
