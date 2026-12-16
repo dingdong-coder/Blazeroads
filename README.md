@@ -55,6 +55,10 @@ X reset, Y camera, RB cruise+, Start pause.
 - **Slipstream** — tuck in behind same-direction traffic, lined up and at
   speed, to shed up to 48% of your aerodynamic drag (HUD chip + quieter
   wind). Ease out and the tow fades, ready for the overtake.
+- **Passing rush** — overtaking a car or meeting one coming the other
+  way triggers a whoosh sized by closing speed and how close you pass,
+  plus a brief `OVERTAKE`/`ONCOMING` chip, so flybys at speed are felt
+  as well as seen.
 - **Patient traffic** — traffic cars follow the car ahead in their own
   lane at a sensible gap (brake lights flare as they slow), forming
   natural platoons to draft behind instead of driving through each

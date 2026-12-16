@@ -24,6 +24,9 @@ export function createAudio() {
   let noiseBuffer = null;
   let windSrc = null;
   let tyreSrc = null;
+  let passSrc = null;
+  let passFilter = null;
+  let passGain = null;
 
   const vols = { master: 0.8, engine: 0.7, wind: 0.6, tyre: 0.6 };
   let muted = false;
@@ -229,12 +232,29 @@ export function createAudio() {
       appliedSurface = storedSurface;
       appliedScreech = screechActive;
 
+      // Passing rush: a looping noise source through a swept bandpass,
+      // silent until whoosh() envelopes its gain for one pass-by.
+      passSrc = ctx.createBufferSource();
+      passSrc.buffer = noiseBuffer;
+      passSrc.loop = true;
+      passFilter = ctx.createBiquadFilter();
+      passFilter.type = 'bandpass';
+      passFilter.frequency.value = 900;
+      passFilter.Q.value = 0.9;
+      passGain = ctx.createGain();
+      passGain.gain.value = 0;
+      passSrc.connect(passFilter);
+      passFilter.connect(passGain);
+      passGain.connect(master);
+      passSrc.start();
+
       return true;
     } catch (e) {
       ctx = null;
       master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
       windGain = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
       windSrc = tyreSrc = null;
+      passSrc = passFilter = passGain = null;
       return false;
     }
   }
@@ -319,6 +339,33 @@ export function createAudio() {
     }
   }
 
+  // Air rush of a single pass-by. `strength` 0..1 (closeness × closing
+  // speed, from passing.js); `relSpeedMps` sets how sharp and short the
+  // burst is — a fast oncoming flyby whooshes past in a blink, a slow
+  // overtake swells and ebbs. A retrigger while one is still playing just
+  // re-envelopes (two cars abeam at once reads as one bigger rush).
+  // Safe no-op before unlock() (headless / pre-gesture) and when muted
+  // (the master gain already silences it, but skip the scheduling too).
+  function whoosh(strength, relSpeedMps) {
+    if (disposed || !ctx || !passGain || !passFilter || muted) return;
+    const s = clamp01(strength);
+    if (s <= 0.02) return;
+    const rel = typeof relSpeedMps === 'number' && Number.isFinite(relSpeedMps) && relSpeedMps > 0
+      ? relSpeedMps : 10;
+    const now = ctx.currentTime;
+    const dur = Math.max(0.16, Math.min(0.6, 9 / rel)); // s — faster pass, shorter burst
+    const peak = 0.55 * s;
+    try {
+      passGain.gain.cancelScheduledValues(now);
+      passGain.gain.setValueAtTime(passGain.gain.value, now);
+      passGain.gain.linearRampToValueAtTime(peak, now + Math.min(0.07, dur * 0.3));
+      passGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      passFilter.frequency.cancelScheduledValues(now);
+      passFilter.frequency.setValueAtTime(450 + rel * 22, now);
+      passFilter.frequency.exponentialRampToValueAtTime(300 + rel * 10, now + dur);
+    } catch (e) { /* param scheduling unavailable headless */ }
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -345,6 +392,7 @@ export function createAudio() {
       try { if (oscSub) oscSub.stop(); } catch (e) { /* already stopped */ }
       try { if (windSrc) windSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (tyreSrc) tyreSrc.stop(); } catch (e) { /* already stopped */ }
+      try { if (passSrc) passSrc.stop(); } catch (e) { /* already stopped */ }
       try {
         const p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -352,7 +400,8 @@ export function createAudio() {
     }
     ctx = master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
     windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
+    passSrc = passFilter = passGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, dispose };
 }

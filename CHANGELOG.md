@@ -2,6 +2,16 @@
 
 ## Latest Changes
 
+- **Passing rush**: drawing abeam a traffic car now triggers a
+  synthesised whoosh scaled by closing speed and lateral closeness —
+  a short, sharp blast for a fast oncoming flyby and a swelling rush
+  for a slow overtake — together with a brief `OVERTAKE`/`ONCOMING ·
+  km/h` HUD chip naming the relative speed, so slipping past traffic
+  at speed finally feels like the air splitting around the car. Pure
+  detection lives in `src/vehicle/passing.js` (fires once per abeam
+  crossing, ignores respawn teleports and reverse crossings) with
+  unit tests, and the burst is enveloped on a dedicated noise channel
+  in `src/audio.js`.
 - **Patient traffic**: traffic cars now follow the vehicle ahead of them in
   their own lane at a speed-dependent gap — easing off as they close in,
   matching a slower leader's speed (with brake lights flaring while they

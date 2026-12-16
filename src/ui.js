@@ -110,6 +110,7 @@ export function createUI(callbacks) {
   const assistBadge = byId('assist-badge');
   const draftBadge = byId('draft-badge');
   const followBadge = byId('follow-badge');
+  const passBadge = byId('pass-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -143,6 +144,7 @@ export function createUI(callbacks) {
     setAutodriveMode,
     setDraft,
     setFollow,
+    setPass,
     showStart,
     hideStart,
     showPause,
@@ -649,6 +651,25 @@ export function createUI(callbacks) {
       lastFollowText = text;
     }
     followBadge.hidden = false;
+  }
+
+  // Passing-rush indicator: main shows it briefly (with the closing
+  // speed) when a traffic car draws abeam, then passes null. Guarded
+  // writes, like setFollow — main calls this every frame.
+  let lastPassText = null;
+  function setPass(text) {
+    if (!passBadge) return;
+    if (text == null || text === '') {
+      if (!passBadge.hidden) passBadge.hidden = true;
+      lastPassText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastPassText) {
+      passBadge.textContent = t;
+      lastPassText = t;
+    }
+    passBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

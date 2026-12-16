@@ -13,6 +13,7 @@ import { createBike, createCoach } from './vehicle/vehicles.js';
 import { createTraffic } from './vehicle/traffic.js';
 import { computeAutodrive } from './vehicle/autodrive.js';
 import { computeDraft } from './vehicle/drafting.js';
+import { createPassTracker } from './vehicle/passing.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -207,6 +208,12 @@ const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
 // Traffic-following state: bumper gap (m) while autodrive/autospeed is
 // being capped by a leader ahead, else null (drives the FOLLOWING chip).
 let followGapForHud = null;
+// Passing rush: whoosh + transient HUD chip when a traffic car draws
+// abeam (see vehicle/passing.js). Timer/text drive the chip in frame().
+const passTracker = createPassTracker();
+let passChipTimer = 0;
+let passChipText = null;
+let lastPass = null;
 const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
 function groundInfo(x, z, heading, hintS) {
   const near = road.nearest(x, z, hintS);
@@ -253,6 +260,10 @@ function resetCarToRoad(s, keepSpeed) {
   vehicle.s = s;
   draftStrength = 0;
   followGapForHud = null;
+  passTracker.reset();
+  passChipTimer = 0;
+  passChipText = null;
+  lastPass = null;
 }
 
 // ---------- camera / input / audio / ui ----------
@@ -580,6 +591,7 @@ function simStep(dt) {
   vehicle.y = g2.y;
   vehicle._slope = g2.slope;
   vehicle._onRoad = g2.onRoad;
+  vehicle._lat = g2.near.lat;
   vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
 
@@ -617,6 +629,27 @@ function frame() {
   roadMesh.update(carS);
   props.update({ x: vehicle.x, z: vehicle.z, y: vehicle.y, s: carS, heading: vehicle.heading });
   traffic?.update(dt, carS);
+
+  // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
+  // closing speed + lateral closeness, and a chip naming the relative
+  // speed. Runs once per frame on the fresh traffic snapshot; the
+  // tracker suppresses respawn teleports and reverse crossings.
+  if (started) {
+    // Updated even while paused (events discarded) so the tracker's
+    // remembered gaps stay current and no stale crossing fires on resume.
+    const ev = passTracker.update(
+      { s: carS, lat: vehicle._lat || 0, speed: vehicle.speed, length: VEHICLE_LENGTHS[settings.vehicle] || 4.6 },
+      traffic?.getAgents?.() || [],
+    );
+    if (ev && !paused) {
+      lastPass = ev;
+      audio.whoosh?.(ev.strength, ev.relSpeedMps);
+      const relDisplay = ev.relSpeedMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+      passChipText = `${ev.kind === 'oncoming' ? 'ONCOMING' : 'OVERTAKE'} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`;
+      passChipTimer = 1.6;
+    }
+  }
+  if (passChipTimer > 0) passChipTimer -= dt;
 
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
@@ -667,6 +700,7 @@ function frame() {
   }
   ui.setDraft?.(draftStrength);
   ui.setFollow?.(followGapForHud);
+  ui.setPass?.(started && !paused && passChipTimer > 0 ? passChipText : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -693,6 +727,7 @@ function frame() {
         seedCode: seedCode(), assistMode, cameraMode: rig.mode,
         lat: vehicle.latSpeed || 0, draft: draftStrength,
         followGapM: followGapForHud, following: followGapForHud != null,
+        passes: passTracker.passes, lastPass,
       }),
       renderer, scene, camera, vehicle, road, traffic,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),
