@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## Latest Changes
 
+- **Traffic-aware Autodrive**: Autodrive and cruise now keep to the
+  right-hand lane (where same-direction traffic drives, so oncoming cars
+  pass a full lane away instead of straddling the centreline) and follow
+  a car ahead at a comfortable, speed-dependent gap — easing off as you
+  close, matching its speed while tucked in behind it, and resuming your
+  set speed once the road clears — with a `FOLLOWING · nm` HUD chip. Pure
+  logic in `src/vehicle/autodrive.js` (`opts.traffic`, `following`/
+  `followSpeed`/`followGapM` result) with unit tests.
 - **Slipstream drafting**: tuck in behind a same-direction traffic car
   (close, lined up, at speed) to shed up to 48% of aerodynamic drag —
   the tow builds and fades smoothly with gap and lane offset, drops the

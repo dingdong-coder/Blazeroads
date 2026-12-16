@@ -102,8 +102,14 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // }
 //
 // ---- Autodrive (src/vehicle/autodrive.js, PURE) -------------------------------
-// computeAutodrive(state, road, opts?) → { steer:-1..1, targetSpeed }
-//   pure-pursuit toward point ahead; braking distance from curvature ahead.
+// computeAutodrive(state, road, opts?) → { steer:-1..1, targetSpeed,
+//   following, followSpeed, followGapM }
+//   pure-pursuit toward a point ahead in the right-hand lane (opts.laneOffset
+//   overrides; 0 = centreline); braking distance from curvature ahead.
+//   opts.traffic (drafting.js snapshot shape) + opts.playerLength: a
+//   same-direction leader in lane caps targetSpeed at a follow speed for a
+//   speed-dependent gap; following/followSpeed/followGapM report it (null
+//   when no leader is in range) so autospeed can apply the same cap.
 //
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {

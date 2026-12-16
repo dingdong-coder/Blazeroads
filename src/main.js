@@ -204,6 +204,9 @@ let odometerM = 0;
 // Slipstream state: smoothed draft strength feeding dynamics + HUD + audio.
 let draftStrength = 0;
 const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
+// Traffic-following state: bumper gap (m) while autodrive/autospeed is
+// being capped by a leader ahead, else null (drives the FOLLOWING chip).
+let followGapForHud = null;
 const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
 function groundInfo(x, z, heading, hintS) {
   const near = road.nearest(x, z, hintS);
@@ -249,6 +252,7 @@ function resetCarToRoad(s, keepSpeed) {
   carS = s;
   vehicle.s = s;
   draftStrength = 0;
+  followGapForHud = null;
 }
 
 // ---------- camera / input / audio / ui ----------
@@ -514,18 +518,31 @@ function simStep(dt) {
   let { throttle, brake, steer, boost, handbrake } = raw;
   vehicle.s = carS;
 
+  // Autodrive keeps the right-hand lane and (when a traffic snapshot is
+  // supplied) follows a same-direction leader instead of driving through
+  // it; autospeed applies the same follow cap to its held speed.
+  followGapForHud = null;
+  const trafficOpts = assistMode !== 'off' ? {
+    cruiseSpeed,
+    traffic: traffic?.getAgents?.() || [],
+    playerLength: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+  } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
-    const auto = computeAutodrive(vehicle, road, { cruiseSpeed });
+    const auto = computeAutodrive(vehicle, road, trafficOpts);
     steer = auto.steer;
     if (assistMode === 'autodrive') {
       throttle = clamp((auto.targetSpeed - vehicle.speed) / 6, 0, 1);
       brake = vehicle.speed > auto.targetSpeed + 5
         ? clamp((vehicle.speed - auto.targetSpeed) / 10, 0, 1) * 0.8 : 0;
       boost = false;
+      if (auto.following) followGapForHud = auto.followGapM;
     }
   } else if (assistMode === 'autospeed') {
-    throttle = clamp((cruiseSpeed - vehicle.speed) / 6, 0, 1);
-    if (vehicle.speed > cruiseSpeed + 6) brake = Math.max(brake, 0.5);
+    const auto = computeAutodrive(vehicle, road, trafficOpts);
+    const heldSpeed = auto.followSpeed != null ? Math.min(cruiseSpeed, auto.followSpeed) : cruiseSpeed;
+    if (heldSpeed < cruiseSpeed) followGapForHud = auto.followGapM;
+    throttle = clamp((heldSpeed - vehicle.speed) / 6, 0, 1);
+    if (vehicle.speed > heldSpeed + 6) brake = Math.max(brake, 0.5);
   }
   if (lockSteering) steer = 0;
 
@@ -649,6 +666,7 @@ function frame() {
     });
   }
   ui.setDraft?.(draftStrength);
+  ui.setFollow?.(followGapForHud);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -674,6 +692,7 @@ function frame() {
         x: vehicle.x, z: vehicle.z, heading: vehicle.heading,
         seedCode: seedCode(), assistMode, cameraMode: rig.mode,
         lat: vehicle.latSpeed || 0, draft: draftStrength,
+        followGapM: followGapForHud, following: followGapForHud != null,
       }),
       renderer, scene, camera, vehicle, road,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),

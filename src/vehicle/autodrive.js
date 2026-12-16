@@ -1,7 +1,13 @@
 // Blazeroads — autodrive (PURE, no imports).
-// Pure-pursuit steering toward a point ahead on the road centreline plus a
-// curvature-based target speed. The caller (main) decides how to use the
-// outputs (throttle/brake/steer in manual vs. autodrive modes) and must have
+// Pure-pursuit steering toward a point ahead in the correct (right-hand)
+// lane plus a curvature-based target speed. When the caller passes a
+// traffic snapshot (opts.traffic, same plain-data shape drafting.js
+// consumes), a same-direction car ahead in our lane also caps the speed:
+// autodrive then follows it at a comfortable, speed-dependent gap — easing
+// off as we close, matching its speed while tucked in behind it, and
+// resuming cruise once the road ahead clears — instead of driving
+// straight through it. The caller (main) decides how to use the outputs
+// (throttle/brake/steer in manual vs. autodrive modes) and must have
 // generated road samples ahead of the car (road.ensureAhead) before calling:
 // this function only reads via sampleAt/nearest/widthAt and mutates nothing.
 //
@@ -19,6 +25,17 @@ const CURV_EPSILON = 1e-4;
 const MIN_CURVE_SPEED = 7; // m/s floor for the curvature-limited speed
 const OFFROAD_SPEED = 14; // m/s cap when well off the road surface
 const SCAN_MULTIPLIERS = [0.5, 1.0, 1.6, 2.4]; // × lookahead, for curvature scan
+// Traffic following (opts.traffic). Same-direction traffic drives in the
+// right lane (traffic.js clamps its lane to min(1.75, halfWidth·0.55)), so
+// the pursuit target sits in that same lane — oncoming cars then pass with
+// a full lane to spare instead of a bumper's width.
+const LANE_NOMINAL_M = 1.75; // right-lane centre offset (matches traffic.js)
+const FOLLOW_RANGE_M = 70; // bumper gap (m) beyond which a leader is ignored
+const FOLLOW_LATERAL_M = 1.9; // lane overlap (m) that counts as "ahead of us"
+const FOLLOW_BASE_GAP_M = 8; // desired bumper gap at a standstill (m)
+const FOLLOW_HEADWAY_S = 0.9; // desired gap grows by this many seconds of leader speed
+const FOLLOW_GAIN = 0.4; // target-speed change per metre of gap error
+const DEFAULT_LENGTH_M = 4.6;
 
 /** Wrap an angle to (-π, π]. Non-finite input degrades to 0 (controller safety). */
 export function wrapAngle(a) {
@@ -61,11 +78,48 @@ function generatedStart(road) {
   return first && Number.isFinite(first.s) ? first.s : 0;
 }
 
+// Nearest same-direction leader in our lane, as a follow-speed cap.
+// Gap is bumper-to-bumper along the road; the desired gap grows with the
+// leader's speed (≈0.9 s headway) and the cap blends the leader's speed
+// with a proportional gap correction, so closing eases off gently, sitting
+// at the desired gap matches the leader exactly, and a leader pulling away
+// lets us fall back to cruise. Returns null when no leader is in range —
+// oncoming cars, cars behind/alongside, cars in the other lane and
+// far-away cars never cap the speed.
+function trafficFollow(sCur, lat, playerLength, agents) {
+  if (!Array.isArray(agents) || agents.length === 0) return null;
+  const pLen = Math.max(1, finiteOr(playerLength, DEFAULT_LENGTH_M));
+  let best = null;
+  for (let i = 0; i < agents.length; i++) {
+    const a = agents[i];
+    if (!a || !Number.isFinite(a.s)) continue;
+    const dir = a.dir === undefined ? 1 : a.dir;
+    if (!(dir > 0)) continue; // oncoming traffic has no tail to follow
+    const aLat = finiteOr(a.lane !== undefined ? a.lane : a.lat, NaN);
+    if (!Number.isFinite(aLat) || Math.abs(aLat - lat) > FOLLOW_LATERAL_M) continue;
+    const aLen = Math.max(1, finiteOr(a.length, DEFAULT_LENGTH_M));
+    const gapM = (a.s - sCur) - (pLen + aLen) / 2;
+    if (gapM < 0 || gapM > FOLLOW_RANGE_M) continue; // behind/alongside, or too far to matter
+    if (best && gapM >= best.gapM) continue;
+    const leaderSpeed = Math.max(0, finiteOr(a.speed, 0));
+    const desiredGapM = FOLLOW_BASE_GAP_M + leaderSpeed * FOLLOW_HEADWAY_S;
+    const targetSpeed = Math.max(0, leaderSpeed + (gapM - desiredGapM) * FOLLOW_GAIN);
+    best = { gapM, leaderSpeed, targetSpeed };
+  }
+  return best;
+}
+
 /**
- * computeAutodrive(state, road, opts?) → { steer: -1..1, targetSpeed }
+ * computeAutodrive(state, road, opts?) → { steer: -1..1, targetSpeed,
+ *   following, followSpeed, followGapM }
  * state: { x, z, heading, speed, yawRate, s? } (vehicle state; s optional).
- * opts:  { cruiseSpeed?, lookaheadMin?, lookaheadMax?, mode? } — mode is
+ * opts:  { cruiseSpeed?, lookaheadMin?, lookaheadMax?, mode?,
+ *          traffic?, playerLength?, laneOffset? } — mode is
  *        accepted and ignored; main decides which outputs to apply.
+ *        `following` is true when traffic (opts.traffic) is what caps the
+ *        speed; `followSpeed`/`followGapM` describe the leader (null when
+ *        none is in range) so adaptive cruise (autospeed) can apply the
+ *        same cap without adopting the curvature limits.
  */
 export function computeAutodrive(state, road, opts = {}) {
   const o = opts && typeof opts === 'object' ? opts : {};
@@ -76,7 +130,7 @@ export function computeAutodrive(state, road, opts = {}) {
       : AUTODRIVE_DEFAULTS.cruiseSpeed;
 
   if (!state || !road || typeof road.sampleAt !== 'function') {
-    return { steer: 0, targetSpeed: cruise };
+    return { steer: 0, targetSpeed: cruise, following: false, followSpeed: null, followGapM: null };
   }
 
   const x = finiteOr(state.x, 0);
@@ -121,10 +175,31 @@ export function computeAutodrive(state, road, opts = {}) {
   const lookDist = Math.abs(lat) > 3 ? lookBase * 0.6 : lookBase;
 
   const target = road.sampleAt(sCur + lookDist);
+  // Aim into the right-hand lane (where same-direction traffic drives)
+  // rather than straddling the centreline: oncoming cars pass a full lane
+  // away, and a leader ahead is properly "in front of us" for following.
+  // opts.laneOffset overrides the lane choice (0 = old centreline pursuit).
+  let laneOffset = finiteOr(o.laneOffset, NaN);
+  if (!Number.isFinite(laneOffset)) {
+    laneOffset = LANE_NOMINAL_M;
+    if (typeof road.widthAt === 'function') {
+      const hw = finiteOr(road.widthAt(sCur), NaN);
+      if (Number.isFinite(hw) && hw > 0) laneOffset = Math.min(LANE_NOMINAL_M, hw * 0.55);
+    }
+  }
   let err = 0;
   if (target && Number.isFinite(target.x) && Number.isFinite(target.z)) {
-    const dx = target.x - x;
-    const dz = target.z - z;
+    let tx = target.x, tz = target.z;
+    if (laneOffset !== 0) {
+      const rx = Number.isFinite(target.rightX) ? target.rightX
+        : Number.isFinite(target.heading) ? Math.cos(target.heading) : 1;
+      const rz = Number.isFinite(target.rightZ) ? target.rightZ
+        : Number.isFinite(target.heading) ? -Math.sin(target.heading) : 0;
+      tx += rx * laneOffset;
+      tz += rz * laneOffset;
+    }
+    const dx = tx - x;
+    const dz = tz - z;
     if (dx * dx + dz * dz > 1e-12) {
       const thetaD = Math.atan2(-dx, -dz);
       err = wrapAngle(heading - thetaD);
@@ -171,7 +246,20 @@ export function computeAutodrive(state, road, opts = {}) {
   // Idle/stopped: stay at cruise so the car pulls away from rest instead of
   // deadlocking at a curvature-limited speed (lateral accel ∝ v²κ ≈ 0 here).
   if (speedAbs < 0.5) targetSpeed = cruise;
-  if (!Number.isFinite(targetSpeed) || targetSpeed <= 0) targetSpeed = cruise;
 
-  return { steer, targetSpeed };
+  // Traffic following caps the speed last (after the idle pull-away), so a
+  // stopped car never pulls into a leader it is already tucked behind.
+  const follow = trafficFollow(sCur, lat, o.playerLength, o.traffic);
+  const following = !!follow && follow.targetSpeed < targetSpeed;
+  if (following) targetSpeed = follow.targetSpeed;
+
+  if (!Number.isFinite(targetSpeed) || (targetSpeed <= 0 && !following)) targetSpeed = cruise;
+
+  return {
+    steer,
+    targetSpeed,
+    following,
+    followSpeed: follow ? follow.targetSpeed : null,
+    followGapM: follow ? follow.gapM : null,
+  };
 }

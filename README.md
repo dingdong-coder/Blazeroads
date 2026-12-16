@@ -46,8 +46,12 @@ X reset, Y camera, RB cruise+, Start pause.
   changes apply instantly, mid-drive.
 - **Vehicle tab** — coupe, motorcycle (leans into corners) or coach, with
   AWD/FWD/RWD handling flavours. Traffic cars share the road both ways.
-- **Assists** — Autodrive steers and brakes for corners; Autosteer keeps you
-  centred while you work the pedals; cruise holds a speed.
+- **Assists** — Autodrive steers and brakes for corners and now keeps to the
+  right-hand lane where same-direction traffic drives; Autosteer keeps you
+  in lane while you work the pedals; cruise holds a speed. Autodrive and
+  cruise follow a same-direction car ahead at a comfortable gap (HUD chip
+  shows it) instead of driving through it, then resume your speed once the
+  road ahead clears.
 - **Slipstream** — tuck in behind same-direction traffic, lined up and at
   speed, to shed up to 48% of your aerodynamic drag (HUD chip + quieter
   wind). Ease out and the tow fades, ready for the overtake.

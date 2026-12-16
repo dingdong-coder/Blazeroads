@@ -109,6 +109,7 @@ export function createUI(callbacks) {
   const startSeedEl = byId('start-seed');
   const assistBadge = byId('assist-badge');
   const draftBadge = byId('draft-badge');
+  const followBadge = byId('follow-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -141,6 +142,7 @@ export function createUI(callbacks) {
     setSeedCode,
     setAutodriveMode,
     setDraft,
+    setFollow,
     showStart,
     hideStart,
     showPause,
@@ -626,6 +628,27 @@ export function createUI(callbacks) {
       lastDraftText = text;
     }
     draftBadge.hidden = false;
+  }
+
+  // Traffic-following indicator: shown while autodrive/autospeed is holding
+  // a gap behind a same-direction leader. Pass the bumper gap (m) or
+  // null/undefined to hide. Guarded writes, like setDraft — main calls this
+  // every frame.
+  let lastFollowText = null;
+  function setFollow(gapM) {
+    if (!followBadge) return;
+    const g = gapM == null ? NaN : Number(gapM); // null = no leader (Number(null) would be 0!)
+    if (!Number.isFinite(g) || g < 0) {
+      if (!followBadge.hidden) followBadge.hidden = true;
+      lastFollowText = null;
+      return;
+    }
+    const text = `FOLLOWING · ${Math.round(g)}m`;
+    if (text !== lastFollowText) {
+      followBadge.textContent = text;
+      lastFollowText = text;
+    }
+    followBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------
