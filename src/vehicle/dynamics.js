@@ -421,7 +421,10 @@ function stepOnce(state, input, h, surface, spec, tune) {
   }
 
   // ---- external forces ----
-  const aeroDrag = -0.5 * RHO * spec.dragCdA * tune.dragFactor * u * Math.abs(u);
+  // surface.draft (0..1, slipstream behind traffic — drafting.js) sheds
+  // up to 48% of aerodynamic drag; rolling resistance is unaffected.
+  const draft = clamp(surface?.draft ?? 0, 0, 1);
+  const aeroDrag = -0.5 * RHO * spec.dragCdA * tune.dragFactor * (1 - 0.48 * draft) * u * Math.abs(u);
   const crr = (spec.crr + dragSurf * 0.06 + (offroad ? 0.035 : 0)) * tune.rollResistance;
   const rollRes = -crr * m * G * Math.sign(u) * loadCos;
   const gradeForce = -m * G * gradeSin;

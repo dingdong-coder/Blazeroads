@@ -299,7 +299,9 @@ export function createAudio() {
 
     // Raw channel levels (channel volume is applied in applyGains()).
     rawEngine = idle ? 0.1 : 0.22 + 0.45 * th + 0.3 * sf;
-    rawWind = Math.pow(sf, 1.6) * 0.5;
+    // In a slipstream the airflow over the car (and its noise) drops away.
+    const draft = clamp01(opts.draft);
+    rawWind = Math.pow(sf, 1.6) * 0.5 * (1 - 0.45 * draft);
 
     let tRaw = 0.1 * sf;
     if (surface === 'offroad') tRaw *= 2.2;

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Slipstream drafting**: tuck in behind a same-direction traffic car
+  (close, lined up, at speed) to shed up to 48% of aerodynamic drag —
+  the tow builds and fades smoothly with gap and lane offset, drops the
+  wind noise, and shows as a `SLIPSTREAM −x% DRAG` HUD chip. Pure
+  `src/vehicle/drafting.js` with unit tests; traffic now exposes its
+  lane/length snapshot for the computation.
+
 ## 1.0.1 — 2026-12-16
 
 - **Driving settings tab**: steering feel, pedals/power, chassis & tyre

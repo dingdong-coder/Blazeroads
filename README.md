@@ -48,6 +48,9 @@ X reset, Y camera, RB cruise+, Start pause.
   AWD/FWD/RWD handling flavours. Traffic cars share the road both ways.
 - **Assists** — Autodrive steers and brakes for corners; Autosteer keeps you
   centred while you work the pedals; cruise holds a speed.
+- **Slipstream** — tuck in behind same-direction traffic, lined up and at
+  speed, to shed up to 48% of your aerodynamic drag (HUD chip + quieter
+  wind). Ease out and the tow fades, ready for the overtake.
 - **Sound** — fully synthesised engine (with a fake gearbox), wind and tyre
   noise that changes with surface. No audio files.
 - **Real physics** — a per-wheel model: each wheel carries its own load

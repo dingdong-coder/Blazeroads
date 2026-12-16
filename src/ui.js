@@ -108,6 +108,7 @@ export function createUI(callbacks) {
   const seedCodeEl = byId('seed-code');
   const startSeedEl = byId('start-seed');
   const assistBadge = byId('assist-badge');
+  const draftBadge = byId('draft-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -139,6 +140,7 @@ export function createUI(callbacks) {
     setTelemetry,
     setSeedCode,
     setAutodriveMode,
+    setDraft,
     showStart,
     hideStart,
     showPause,
@@ -603,6 +605,27 @@ export function createUI(callbacks) {
     }
     assistBadge.textContent = String(m).toUpperCase();
     assistBadge.hidden = false;
+  }
+
+  // Slipstream indicator: shown while tucked behind a traffic car.
+  // Guarded writes only — main calls this every frame with the smoothed
+  // strength, and the label gains the shed-drag percentage as it builds.
+  let lastDraftText = null;
+  function setDraft(strength) {
+    if (!draftBadge) return;
+    const s = Number(strength);
+    if (!Number.isFinite(s) || s <= 0.08) {
+      if (!draftBadge.hidden) draftBadge.hidden = true;
+      lastDraftText = null;
+      return;
+    }
+    const pct = Math.round(s * 48);
+    const text = pct > 0 ? `SLIPSTREAM −${pct}% DRAG` : 'SLIPSTREAM';
+    if (text !== lastDraftText) {
+      draftBadge.textContent = text;
+      lastDraftText = text;
+    }
+    draftBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

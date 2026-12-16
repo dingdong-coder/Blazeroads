@@ -12,6 +12,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createBike, createCoach } from './vehicle/vehicles.js';
 import { createTraffic } from './vehicle/traffic.js';
 import { computeAutodrive } from './vehicle/autodrive.js';
+import { computeDraft } from './vehicle/drafting.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -200,6 +201,10 @@ function buildWorld() {
 const vehicle = createVehicleState();
 let carS = 0;
 let odometerM = 0;
+// Slipstream state: smoothed draft strength feeding dynamics + HUD + audio.
+let draftStrength = 0;
+const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
+const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
 function groundInfo(x, z, heading, hintS) {
   const near = road.nearest(x, z, hintS);
   const halfW = road.widthAt(near.s);
@@ -243,6 +248,7 @@ function resetCarToRoad(s, keepSpeed) {
   }
   carS = s;
   vehicle.s = s;
+  draftStrength = 0;
 }
 
 // ---------- camera / input / audio / ui ----------
@@ -528,6 +534,14 @@ function simStep(dt) {
   vehicle.s = carS;
   const envSurface = environment.getSurface?.() || { grip: 1, drag: 0 };
   const inWater = !g.onRoad && g.y < (terrain.waterLevel ?? -3) + 0.35;
+  // Slipstream: tuck in behind same-direction traffic to shed drag.
+  // Smoothed so the tow builds/fades instead of snapping on lane changes.
+  computeDraft(
+    { s: g.near.s, lat: g.near.lat, speed: vehicle.speed, length: VEHICLE_LENGTHS[settings.vehicle] || 4.6 },
+    traffic?.getAgents?.() || [],
+    draftScratch,
+  );
+  draftStrength += (draftScratch.strength - draftStrength) * (1 - Math.exp(-3 * dt));
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0),
@@ -537,6 +551,7 @@ function simStep(dt) {
     vehicle: settings.vehicle,
     wheelGround: g.wheelGround,
     tuning: currentTuning(),
+    draft: draftStrength,
   };
   const prevSpeed = vehicle.speed;
   stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
@@ -607,6 +622,7 @@ function frame() {
       throttle: vehicle.throttleVis || 0,
       surface: vehicle._inWater ? 'offroad' : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
+      draft: draftStrength,
     });
   }
 
@@ -632,6 +648,7 @@ function frame() {
       gear: vehicle.gear ?? 1,
     });
   }
+  ui.setDraft?.(draftStrength);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -656,7 +673,7 @@ function frame() {
         speed: vehicle.speed, distanceKm: odometerM / 1000, s: carS,
         x: vehicle.x, z: vehicle.z, heading: vehicle.heading,
         seedCode: seedCode(), assistMode, cameraMode: rig.mode,
-        lat: vehicle.latSpeed || 0,
+        lat: vehicle.latSpeed || 0, draft: draftStrength,
       }),
       renderer, scene, camera, vehicle, road,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),

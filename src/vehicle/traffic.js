@@ -45,7 +45,7 @@ function makeTrafficCar(rng) {
     t.position.set(sx, 0.72, len / 2 + 0.02);
     group.add(h, t);
   }
-  return { group, wheels };
+  return { group, wheels, length: len };
 }
 
 export function createTraffic({ road, seed, count = 9 }) {
@@ -53,20 +53,32 @@ export function createTraffic({ road, seed, count = 9 }) {
   const rng = createRNG(seed).fork('traffic');
   const agents = [];
   for (let i = 0; i < count; i++) {
-    const { group: carGroup, wheels } = makeTrafficCar(rng);
+    const { group: carGroup, wheels, length } = makeTrafficCar(rng);
     group.add(carGroup);
     const oncoming = i % 3 === 2; // every third car comes the other way
     agents.push({
       group: carGroup,
       wheels,
+      length,
       s: 250 + i * 140 + rng.range(0, 80),
       speed: oncoming ? rng.range(17, 25) : rng.range(15, 23),
       dir: oncoming ? -1 : 1,
       lane: oncoming ? -1.75 : 1.75,
+      occupiedLane: oncoming ? -1.75 : 1.75, // width-clamped lane, set in update()
     });
   }
+  // Reused snapshot for slipstream drafting (drafting.js): plain data,
+  // refreshed in update(); getAgents() itself never allocates.
+  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6 }));
   return {
     group,
+    getAgents() {
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i], s = snapshot[i];
+        s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length;
+      }
+      return snapshot;
+    },
     update(dt, focusS) {
       const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
       for (const a of agents) {
@@ -78,6 +90,7 @@ export function createTraffic({ road, seed, count = 9 }) {
         const smp = road.sampleAt(a.s);
         const hw = road.widthAt(a.s);
         const lane = Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55);
+        a.occupiedLane = lane; // snapshot lane = the lane actually occupied
         a.group.position.set(
           smp.x + smp.rightX * lane,
           smp.y + 0.07,
