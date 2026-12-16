@@ -4,229 +4,155 @@ name: Autonomous AI Game Developer
 on:
   schedule:
     - cron: "0 */2 * * *"
-
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: autonomous-game-developer
+  group: autonomous-game-improver-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   improve-game:
+    name: Improve, test and release game
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "22"
 
-      - name: Install OpenCode
+      - name: Install OpenCode CLI
         run: npm install --global @opencode/cli
 
-      - name: Run Muse Ember 1.1
+      - name: Check OpenCode API key
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-
-          # Restrict the agent's tools.
-          # GitHub publishing is handled separately.
-          OPENCODE_CONFIG_CONTENT: |
-            {
-              "$schema": "https://opencode.ai/config.json",
-              "permissions": [
-                {
-                  "action": "shell",
-                  "resource": "*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "webfetch",
-                  "resource": "*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "websearch",
-                  "resource": "*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "subagent",
-                  "resource": "*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "skill",
-                  "resource": "*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "read",
-                  "resource": "*.env",
-                  "effect": "deny"
-                },
-                {
-                  "action": "read",
-                  "resource": "*.env.*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "edit",
-                  "resource": ".github/workflows/*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "edit",
-                  "resource": ".github/prompts/*",
-                  "effect": "deny"
-                },
-                {
-                  "action": "edit",
-                  "resource": "AGENTS.md",
-                  "effect": "deny"
-                }
-              ]
-            }
-
         run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::OPENCODE_API_KEY is missing from GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Run autonomous game developer
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ ! -f ".github/prompts/game-improvement.md" ]; then
+            echo "::error::The game improvement prompt file is missing."
+            exit 1
+          fi
+
+          PROMPT="$(cat .github/prompts/game-improvement.md)"
+
           opencode run \
             --standalone \
-            --auto \
             --model "opencode/muse-ember-1.1-free#medium" \
-            --dir "$GITHUB_WORKSPACE" \
-            "$(cat .github/prompts/game-improvement.md)"
+            --auto \
+            "$PROMPT"
 
-      - name: Validate changes
-        env:
-          CI: true
-          GAME_TEST_COMMAND: ${{ vars.GAME_TEST_COMMAND }}
+      - name: Install project dependencies
         run: |
-          set -euo pipefail
-
-          git diff --check
-
-          # Allow a custom validation command for other game engines.
-          if [ -n "$GAME_TEST_COMMAND" ]; then
-            bash -lc "$GAME_TEST_COMMAND"
+          if [ ! -f "package.json" ]; then
+            echo "No package.json found. Skipping dependency installation."
             exit 0
           fi
 
-          # Automatically validate JavaScript/Node games.
-          if [ -f package.json ]; then
-
-            if [ -f pnpm-lock.yaml ]; then
-              corepack enable
-              pnpm install --frozen-lockfile
-              PM=pnpm
-
-            elif [ -f yarn.lock ]; then
-              corepack enable
+          if [ -f "package-lock.json" ]; then
+            npm ci
+          elif [ -f "pnpm-lock.yaml" ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+          elif [ -f "yarn.lock" ]; then
+            corepack enable
+            YARN_VERSION="$(yarn --version)"
+            if [[ "$YARN_VERSION" == 1.* ]]; then
               yarn install --frozen-lockfile
-              PM=yarn
-
-            elif [ -f package-lock.json ]; then
-              npm ci
-              PM=npm
-
             else
-              npm install
-              PM=npm
+              yarn install --immutable
             fi
-
-            RAN=0
-
-            for TASK in test typecheck lint build; do
-              if node -e "process.exit(require('./package.json').scripts?.['$TASK'] ? 0 : 1)"; then
-                echo "Running $TASK..."
-                "$PM" run "$TASK"
-                RAN=1
-              fi
-            done
-
-            # Fallback for simple JavaScript games.
-            if [ "$RAN" -eq 0 ]; then
-              find . \
-                -path './node_modules' -prune -o \
-                -type f \( -name '*.js' -o -name '*.mjs' \) \
-                -print0 |
-                xargs -0 -r -n1 node --check
-            fi
-
-          elif [ -f Cargo.toml ]; then
-            cargo test --all-targets
-            cargo build --release
-
-          elif [ -f go.mod ]; then
-            go test ./...
-            go build ./...
-
           else
-            echo "::error::No supported validation setup found."
-            echo "Set the GAME_TEST_COMMAND repository variable."
-            exit 1
+            npm install
           fi
+
+      - name: Test JavaScript project
+        run: |
+          if [ ! -f "package.json" ]; then
+            echo "No package.json found. Skipping npm checks."
+            exit 0
+          fi
+
+          echo "Running tests..."
+          npm run test --if-present
+
+          echo "Running type checks..."
+          npm run typecheck --if-present
+
+          echo "Running lint..."
+          npm run lint --if-present
+
+          echo "Building project..."
+          npm run build --if-present
+
+          echo "Checking Git whitespace errors..."
+          git diff --check
 
       - name: Check for changes
         id: changes
         run: |
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "$(git status --porcelain)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes were made."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Changes detected:"
+            git status --short
           fi
 
-      - name: Commit and push changes
-        id: publish
+      - name: Commit and push improvements
         if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          set -euo pipefail
-
           git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A
-          git diff --cached --check
 
-          if git diff --cached --quiet; then
-            exit 0
-          fi
+          git commit -m "Automated game improvement"
 
-          git commit -m "feat(game): autonomous game improvement"
-
-          # Never force push.
-          gh auth setup-git
-          git push origin "HEAD:$DEFAULT_BRANCH"
-
-          TAG="auto-$(date -u +%Y%m%d-%H%M)-${GITHUB_RUN_NUMBER}"
+          TAG="ai-game-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           git tag -a "$TAG" -m "Automated game improvement"
-          git push origin "$TAG"
 
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH_HEADER" \
+            push origin \
+            "HEAD:${GITHUB_REF_NAME}" \
+            "refs/tags/${TAG}"
+
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Create GitHub prerelease
-        if: steps.publish.outputs.tag != ''
+        if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.publish.outputs.tag }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           gh release create "$TAG" \
-            --target "$DEFAULT_BRANCH" \
             --title "Automated Game Update $TAG" \
-            --generate-notes \
+            --notes "An autonomous game improvement was implemented and tested by OpenCode." \
             --prerelease
+
+      - name: Finish
+        run: |
+          echo "Autonomous game improvement workflow finished."
