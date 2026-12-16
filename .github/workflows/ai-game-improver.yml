@@ -1,21 +1,23 @@
 
-name: Autonomous AI Game Developer
+name: Game Development Updates
 
 on:
   schedule:
     - cron: "0 */2 * * *"
+      timezone: "Asia/Singapore"
+
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: autonomous-game-improver-${{ github.ref }}
+  group: game-development-updates
   cancel-in-progress: false
 
 jobs:
   improve-game:
-    name: Improve, test and release game
+    name: Develop and release game updates
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -31,26 +33,23 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install OpenCode CLI
+      - name: Install OpenCode
         run: npm install --global @opencode/cli
 
-      - name: Check OpenCode API key
+      - name: Verify API key
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           if [ -z "$OPENCODE_API_KEY" ]; then
-            echo "::error::OPENCODE_API_KEY is missing from GitHub Actions secrets."
+            echo "::error::OPENCODE_API_KEY is missing."
             exit 1
           fi
 
-      - name: Run autonomous game developer
+      - name: Develop game improvements
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
-          if [ ! -f ".github/prompts/game-improvement.md" ]; then
-            echo "::error::The game improvement prompt file is missing."
-            exit 1
-          fi
+          test -f ".github/prompts/game-improvement.md"
 
           PROMPT="$(cat .github/prompts/game-improvement.md)"
 
@@ -60,80 +59,121 @@ jobs:
             --auto \
             "$PROMPT"
 
-      - name: Install project dependencies
+      - name: Install dependencies
         run: |
-          if [ ! -f "package.json" ]; then
-            echo "No package.json found. Skipping dependency installation."
+          if [ ! -f package.json ]; then
+            echo "No package.json found."
             exit 0
           fi
 
-          if [ -f "package-lock.json" ]; then
+          if [ -f package-lock.json ]; then
             npm ci
-          elif [ -f "pnpm-lock.yaml" ]; then
+          elif [ -f pnpm-lock.yaml ]; then
             corepack enable
             pnpm install --frozen-lockfile
-          elif [ -f "yarn.lock" ]; then
+          elif [ -f yarn.lock ]; then
             corepack enable
-            YARN_VERSION="$(yarn --version)"
-            if [[ "$YARN_VERSION" == 1.* ]]; then
-              yarn install --frozen-lockfile
-            else
-              yarn install --immutable
-            fi
+            yarn install --frozen-lockfile
           else
             npm install
           fi
 
       - name: Test JavaScript project
         run: |
-          if [ ! -f "package.json" ]; then
+          if [ ! -f package.json ]; then
             echo "No package.json found. Skipping npm checks."
             exit 0
           fi
 
-          echo "Running tests..."
           npm run test --if-present
-
-          echo "Running type checks..."
           npm run typecheck --if-present
-
-          echo "Running lint..."
           npm run lint --if-present
-
-          echo "Building project..."
           npm run build --if-present
 
-          echo "Checking Git whitespace errors..."
           git diff --check
 
-      - name: Check for changes
+      - name: Detect changes
         id: changes
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No changes were made."
+            echo "No new changes. No release will be created."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "Changes detected:"
-            git status --short
           fi
 
-      - name: Commit and push improvements
+      - name: Commit, version and publish release
         if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set -e
+
+          git config user.name "Game Development Bot"
+          git config user.email "game-development-bot@users.noreply.github.com"
 
           git add -A
+          git diff --cached --check
 
-          git commit -m "Automated game improvement"
+          # Get a meaningful description from the changelog.
+          SUMMARY=""
 
-          TAG="ai-game-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ -f CHANGELOG.md ]; then
+            SUMMARY="$(awk '
+              /^## Latest Changes/ {
+                section = 1
+                next
+              }
+              section && /^## / {
+                exit
+              }
+              section && /^- / {
+                sub(/^- /, "")
+                print
+                exit
+              }
+            ' CHANGELOG.md)"
+          fi
 
-          git tag -a "$TAG" -m "Automated game improvement"
+          # Fallback if the changelog was not updated.
+          if [ -z "$SUMMARY" ]; then
+            FILES="$(git diff --cached --name-only | paste -sd ', ' -)"
+            SUMMARY="Updated game files: $FILES"
+          fi
 
+          SUMMARY="${SUMMARY:0:120}"
+
+          # Find the latest release version tag.
+          LATEST_TAG="$(
+            git tag --list 'v*' --sort=-version:refname |
+            grep -E '^v[0-9]+\.[0-9]+$' |
+            head -n 1 || true
+          )"
+
+          # First release starts at 1.02.
+          if [ -z "$LATEST_TAG" ]; then
+            VERSION="1.02"
+          else
+            CURRENT_VERSION="${LATEST_TAG#v}"
+            MAJOR="${CURRENT_VERSION%%.*}"
+            MINOR="${CURRENT_VERSION#*.}"
+
+            NEXT_MINOR=$((10#$MINOR + 1))
+            VERSION="$(printf '%s.%02d' "$MAJOR" "$NEXT_MINOR")"
+          fi
+
+          TAG="v$VERSION"
+
+          echo "Preparing release $TAG"
+          echo "Changes: $SUMMARY"
+
+          # Create a meaningful commit message.
+          git commit -m "feat: $SUMMARY"
+
+          # Create a versioned Git tag.
+          git tag -a "$TAG" -m "Version $VERSION: $SUMMARY"
+
+          # Push the commit and tag.
           AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
 
           git -c http.extraheader="AUTHORIZATION: basic $AUTH_HEADER" \
@@ -141,18 +181,16 @@ jobs:
             "HEAD:${GITHUB_REF_NAME}" \
             "refs/tags/${TAG}"
 
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          # Write useful release notes.
+          NOTES="$(printf '## Version %s\n\n%s\n\nSee CHANGELOG.md for further details.' "$VERSION" "$SUMMARY")"
 
-      - name: Create GitHub prerelease
-        if: steps.changes.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+          # Create the actual GitHub release.
           gh release create "$TAG" \
-            --title "Automated Game Update $TAG" \
-            --notes "An autonomous game improvement was implemented and tested by OpenCode." \
-            --prerelease
+            --title "Version $VERSION - $SUMMARY" \
+            --notes "$NOTES" \
+            --verify-tag
 
-      - name: Finish
-        run: |
-          echo "Autonomous game improvement workflow finished."
+          echo "Successfully published version $VERSION."
+
+      - name: Completion
+        run: echo "Game development workflow finished."
