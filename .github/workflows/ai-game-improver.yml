@@ -1,0 +1,232 @@
+
+name: Autonomous AI Game Developer
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autonomous-game-developer
+  cancel-in-progress: false
+
+jobs:
+  improve-game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli
+
+      - name: Run Muse Ember 1.1
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+
+          # Restrict the agent's tools.
+          # GitHub publishing is handled separately.
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "$schema": "https://opencode.ai/config.json",
+              "permissions": [
+                {
+                  "action": "shell",
+                  "resource": "*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "webfetch",
+                  "resource": "*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "websearch",
+                  "resource": "*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "subagent",
+                  "resource": "*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "skill",
+                  "resource": "*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "read",
+                  "resource": "*.env",
+                  "effect": "deny"
+                },
+                {
+                  "action": "read",
+                  "resource": "*.env.*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "edit",
+                  "resource": ".github/workflows/*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "edit",
+                  "resource": ".github/prompts/*",
+                  "effect": "deny"
+                },
+                {
+                  "action": "edit",
+                  "resource": "AGENTS.md",
+                  "effect": "deny"
+                }
+              ]
+            }
+
+        run: |
+          opencode run \
+            --standalone \
+            --auto \
+            --model "opencode/muse-ember-1.1-free#medium" \
+            --dir "$GITHUB_WORKSPACE" \
+            "$(cat .github/prompts/game-improvement.md)"
+
+      - name: Validate changes
+        env:
+          CI: true
+          GAME_TEST_COMMAND: ${{ vars.GAME_TEST_COMMAND }}
+        run: |
+          set -euo pipefail
+
+          git diff --check
+
+          # Allow a custom validation command for other game engines.
+          if [ -n "$GAME_TEST_COMMAND" ]; then
+            bash -lc "$GAME_TEST_COMMAND"
+            exit 0
+          fi
+
+          # Automatically validate JavaScript/Node games.
+          if [ -f package.json ]; then
+
+            if [ -f pnpm-lock.yaml ]; then
+              corepack enable
+              pnpm install --frozen-lockfile
+              PM=pnpm
+
+            elif [ -f yarn.lock ]; then
+              corepack enable
+              yarn install --frozen-lockfile
+              PM=yarn
+
+            elif [ -f package-lock.json ]; then
+              npm ci
+              PM=npm
+
+            else
+              npm install
+              PM=npm
+            fi
+
+            RAN=0
+
+            for TASK in test typecheck lint build; do
+              if node -e "process.exit(require('./package.json').scripts?.['$TASK'] ? 0 : 1)"; then
+                echo "Running $TASK..."
+                "$PM" run "$TASK"
+                RAN=1
+              fi
+            done
+
+            # Fallback for simple JavaScript games.
+            if [ "$RAN" -eq 0 ]; then
+              find . \
+                -path './node_modules' -prune -o \
+                -type f \( -name '*.js' -o -name '*.mjs' \) \
+                -print0 |
+                xargs -0 -r -n1 node --check
+            fi
+
+          elif [ -f Cargo.toml ]; then
+            cargo test --all-targets
+            cargo build --release
+
+          elif [ -f go.mod ]; then
+            go test ./...
+            go build ./...
+
+          else
+            echo "::error::No supported validation setup found."
+            echo "Set the GAME_TEST_COMMAND repository variable."
+            exit 1
+          fi
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit and push changes
+        id: publish
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          git diff --cached --check
+
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+
+          git commit -m "feat(game): autonomous game improvement"
+
+          # Never force push.
+          gh auth setup-git
+          git push origin "HEAD:$DEFAULT_BRANCH"
+
+          TAG="auto-$(date -u +%Y%m%d-%H%M)-${GITHUB_RUN_NUMBER}"
+
+          git tag -a "$TAG" -m "Automated game improvement"
+          git push origin "$TAG"
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub prerelease
+        if: steps.publish.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh release create "$TAG" \
+            --target "$DEFAULT_BRANCH" \
+            --title "Automated Game Update $TAG" \
+            --generate-notes \
+            --prerelease
