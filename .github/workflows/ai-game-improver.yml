@@ -1,5 +1,5 @@
 
-name: Game Development Updates
+name: Game Development and Releases
 
 on:
   schedule:
@@ -12,12 +12,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: game-development-updates
+  group: game-development
   cancel-in-progress: false
 
 jobs:
   improve-game:
-    name: Develop and release game updates
+    name: Develop and publish game updates
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -59,10 +59,10 @@ jobs:
             --auto \
             "$PROMPT"
 
-      - name: Install dependencies
+      - name: Install project dependencies
         run: |
           if [ ! -f package.json ]; then
-            echo "No package.json found."
+            echo "No package.json found. Skipping dependency installation."
             exit 0
           fi
 
@@ -81,7 +81,7 @@ jobs:
       - name: Test JavaScript project
         run: |
           if [ ! -f package.json ]; then
-            echo "No package.json found. Skipping npm checks."
+            echo "No package.json found. Skipping project checks."
             exit 0
           fi
 
@@ -92,65 +92,76 @@ jobs:
 
           git diff --check
 
-      - name: Detect changes
+      - name: Detect game changes
         id: changes
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No new changes. No release will be created."
+            echo "No changes were made. No release is needed."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit, version and publish release
+      - name: Commit and publish versioned release
         if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
 
-          git config user.name "Game Development Bot"
-          git config user.email "game-development-bot@users.noreply.github.com"
+          git config user.name "Game Release Bot"
+          git config user.email "game-release-bot@users.noreply.github.com"
 
           git add -A
           git diff --cached --check
 
-          # Get a meaningful description from the changelog.
-          SUMMARY=""
+          # Extract the complete latest changelog section.
+          LATEST_NOTES=""
 
           if [ -f CHANGELOG.md ]; then
-            SUMMARY="$(awk '
-              /^## Latest Changes/ {
+            LATEST_NOTES="$(awk '
+              /^## Latest Changes[[:space:]]*$/ {
                 section = 1
                 next
               }
               section && /^## / {
                 exit
               }
-              section && /^- / {
-                sub(/^- /, "")
+              section {
                 print
-                exit
               }
             ' CHANGELOG.md)"
           fi
 
-          # Fallback if the changelog was not updated.
-          if [ -z "$SUMMARY" ]; then
-            FILES="$(git diff --cached --name-only | paste -sd ', ' -)"
-            SUMMARY="Updated game files: $FILES"
+          # Remove empty lines at the beginning and end.
+          LATEST_NOTES="$(printf '%s\n' "$LATEST_NOTES" | sed '/./,$!d')"
+
+          # Get the first complete change description for the release title.
+          TITLE_SUMMARY="$(
+            printf '%s\n' "$LATEST_NOTES" |
+            sed -n 's/^[[:space:]]*[-*][[:space:]]*//p' |
+            head -n 1
+          )"
+
+          # Use complete fallback descriptions if the changelog is missing.
+          if [ -z "$TITLE_SUMMARY" ]; then
+            TITLE_SUMMARY="Game improvements and fixes"
           fi
 
-          SUMMARY="${SUMMARY:0:120}"
+          if [ -z "$LATEST_NOTES" ]; then
+            LATEST_NOTES="- Game improvements and fixes were made in this release.
 
-          # Find the latest release version tag.
+          - See the commit history for the complete list of modified files."
+          fi
+
+          # Find the latest numbered release.
           LATEST_TAG="$(
             git tag --list 'v*' --sort=-version:refname |
             grep -E '^v[0-9]+\.[0-9]+$' |
             head -n 1 || true
           )"
 
-          # First release starts at 1.02.
+          # Begin at version 1.02 if no numbered release exists.
           if [ -z "$LATEST_TAG" ]; then
             VERSION="1.02"
           else
@@ -164,16 +175,13 @@ jobs:
 
           TAG="v$VERSION"
 
-          echo "Preparing release $TAG"
-          echo "Changes: $SUMMARY"
+          # Create a complete commit message.
+          git commit -m "feat: $TITLE_SUMMARY"
 
-          # Create a meaningful commit message.
-          git commit -m "feat: $SUMMARY"
+          # Create the version tag.
+          git tag -a "$TAG" -m "Version $VERSION: $TITLE_SUMMARY"
 
-          # Create a versioned Git tag.
-          git tag -a "$TAG" -m "Version $VERSION: $SUMMARY"
-
-          # Push the commit and tag.
+          # Push commit and tag.
           AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
 
           git -c http.extraheader="AUTHORIZATION: basic $AUTH_HEADER" \
@@ -181,16 +189,19 @@ jobs:
             "HEAD:${GITHUB_REF_NAME}" \
             "refs/tags/${TAG}"
 
-          # Write useful release notes.
-          NOTES="$(printf '## Version %s\n\n%s\n\nSee CHANGELOG.md for further details.' "$VERSION" "$SUMMARY")"
+          # Build complete release title and notes.
+          RELEASE_TITLE="Version $VERSION - $TITLE_SUMMARY"
 
-          # Create the actual GitHub release.
+          RELEASE_NOTES="$(printf '## Version %s\n\n## What changed\n\n%s\n\n## Details\n\nThis release contains the game improvements described above. The corresponding source changes are included in the release commit.' \
+            "$VERSION" "$LATEST_NOTES")"
+
+          # Publish the GitHub release.
           gh release create "$TAG" \
-            --title "Version $VERSION - $SUMMARY" \
-            --notes "$NOTES" \
+            --title "$RELEASE_TITLE" \
+            --notes "$RELEASE_NOTES" \
             --verify-tag
 
-          echo "Successfully published version $VERSION."
+          echo "Successfully published $RELEASE_TITLE"
 
-      - name: Completion
-        run: echo "Game development workflow finished."
+      - name: Complete
+        run: echo "Game development and release workflow completed."
