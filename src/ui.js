@@ -111,6 +111,7 @@ export function createUI(callbacks) {
   const draftBadge = byId('draft-badge');
   const followBadge = byId('follow-badge');
   const passBadge = byId('pass-badge');
+  const overtakeBadge = byId('overtake-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -145,6 +146,7 @@ export function createUI(callbacks) {
     setDraft,
     setFollow,
     setPass,
+    setOvertake,
     showStart,
     hideStart,
     showPause,
@@ -670,6 +672,13 @@ export function createUI(callbacks) {
       lastPassText = t;
     }
     passBadge.hidden = false;
+  }
+
+  // Overtaking indicator: shown while autodrive is out in the left lane
+  // passing a slower leader. Guarded writes, like setPass.
+  function setOvertake(active) {
+    if (!overtakeBadge) return;
+    overtakeBadge.hidden = !active;
   }
 
   // ---- Screens -------------------------------------------------------------------

@@ -432,6 +432,17 @@ kbd {
   display: none;
 }
 
+.overtake-badge {
+  background: rgba(192, 132, 252, 0.16);
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #d8b4fe;
+  font-weight: 700;
+}
+
+.overtake-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

@@ -51,7 +51,11 @@ X reset, Y camera, RB cruise+, Start pause.
   in lane while you work the pedals; cruise holds a speed. Autodrive and
   cruise follow a same-direction car ahead at a comfortable gap (HUD chip
   shows it) instead of driving through it, then resume your speed once the
-  road ahead clears.
+  road ahead clears. When the car ahead is slower than your cruising speed
+  and the oncoming lane is clear, full Autodrive now pulls out, overtakes,
+  and tucks back into the right lane ahead of it once clear (HUD chip shows it) —
+  it stays in lane and follows instead on bends, in traffic, or when an
+  oncoming car is coming.
 - **Slipstream** — tuck in behind same-direction traffic, lined up and at
   speed, to shed up to 48% of your aerodynamic drag (HUD chip + quieter
   wind). Ease out and the tow fades, ready for the overtake.

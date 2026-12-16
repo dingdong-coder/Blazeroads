@@ -87,6 +87,74 @@ test('autodrive: picks the nearest relevant leader', () => {
   assert.ok(Math.abs(out.followGapM - 15.4) < 0.01, `nearest gap, got ${out.followGapM}`);
 });
 
+test('autodrive overtake: pulls out into the clear left lane to pass a slower leader', () => {
+  const out = computeAutodrive(player(), road, { ...CRUISE, traffic: [leader()], allowOvertake: true });
+  assert.equal(out.overtaking, true);
+  // In the right lane with the pursuit target now on the left, the car is
+  // steered left (negative steer) toward the overtaking lane.
+  assert.ok(out.steer < -0.05, `expected leftward steer into the pass, got ${out.steer}`);
+});
+
+test('autodrive overtake: disabled unless allowOvertake is set (autosteer/autospeed unchanged)', () => {
+  const out = computeAutodrive(player(), road, { ...CRUISE, traffic: [leader()] });
+  assert.equal(out.overtaking, false);
+  assert.equal(out.following, true); // still follows, as before
+});
+
+test('autodrive overtake: an oncoming car in the window blocks pulling out', () => {
+  const oncoming = { s: 220, lane: -1.75, dir: -1, speed: 20, length: 4.6 };
+  const out = computeAutodrive(player(), road, { ...CRUISE, traffic: [leader(), oncoming], allowOvertake: true });
+  assert.equal(out.overtaking, false);
+  assert.equal(out.following, true); // keeps following instead
+});
+
+test('autodrive overtake: a car already using the left lane blocks pulling out', () => {
+  const passing = { s: 140, lane: -1.75, dir: 1, speed: 18, length: 4.6 };
+  const out = computeAutodrive(player(), road, { ...CRUISE, traffic: [leader(), passing], allowOvertake: true });
+  assert.equal(out.overtaking, false);
+});
+
+test('autodrive overtake: no pass when cruise barely beats the leader', () => {
+  const out = computeAutodrive(player(), road, {
+    cruiseSpeed: 13, traffic: [leader()], allowOvertake: true,
+  });
+  assert.equal(out.overtaking, false);
+});
+
+test('autodrive overtake: a sharp bend ahead blocks initiation', () => {
+  const bendyRoad = {
+    ...road,
+    sampleAt: (s) => ({ s, x: 0, z: -s, heading: 0, rightX: 1, rightZ: 0, curv: 0.02, slope: 0 }),
+  };
+  // vCurve = sqrt(2 / 0.02) = 10 m/s — below the leader's 12, so no pass.
+  const out = computeAutodrive(player(), bendyRoad, { ...CRUISE, traffic: [leader()], allowOvertake: true });
+  assert.equal(out.overtaking, false);
+});
+
+test('autodrive overtake: a committed pass alongside finishes despite new oncoming traffic', () => {
+  const oncoming = { s: 220, lane: -1.75, dir: -1, speed: 20, length: 4.6 };
+  const out = computeAutodrive(player({ x: -1.75 }), road, {
+    ...CRUISE, traffic: [leader({ s: 102 }), oncoming], allowOvertake: true,
+  });
+  assert.equal(out.overtaking, true);
+});
+
+test('autodrive overtake: returns to the right lane once the leader is clear behind', () => {
+  const out = computeAutodrive(player({ x: -1.75 }), road, {
+    ...CRUISE, traffic: [leader({ s: 82 })], allowOvertake: true,
+  });
+  assert.equal(out.overtaking, false);
+  // Pursuit target is back in the right lane: steer right from the left lane.
+  assert.ok(out.steer > 0.05, `expected rightward steer back to lane, got ${out.steer}`);
+});
+
+test('autodrive overtake: an explicit laneOffset always wins over passing', () => {
+  const out = computeAutodrive(player(), road, {
+    ...CRUISE, traffic: [leader()], allowOvertake: true, laneOffset: 0,
+  });
+  assert.equal(out.overtaking, false);
+});
+
 test('autodrive: without traffic data the behaviour is unchanged, fields present', () => {
   const out = computeAutodrive(player(), road, CRUISE);
   assert.equal(out.targetSpeed, CRUISE.cruiseSpeed);

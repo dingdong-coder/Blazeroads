@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Autodrive overtaking**: full Autodrive now pulls out into the left lane
+  to pass a slower same-direction leader instead of following it forever,
+  accelerating back to cruising speed alongside and tucking back into the
+  right lane once the leader is clear behind — shown by a new `OVERTAKING`
+  HUD chip — while refusing to pull out when an oncoming car is within the
+  clear window ahead, another car is already using the overtaking lane, the
+  bend ahead is too sharp to pass on, or the leader is barely slower than
+  the set cruising speed, and never aborting a pass it has committed to
+  alongside. Pure logic lives in `src/vehicle/autodrive.js`
+  (`opts.allowOvertake`, `overtaking` result) with unit tests, and only
+  full Autodrive passes: Autosteer and cruise keep following in lane.
 - **Passing rush**: drawing abeam a traffic car now triggers a
   synthesised whoosh scaled by closing speed and lateral closeness —
   a short, sharp blast for a fast oncoming flyby and a swelling rush

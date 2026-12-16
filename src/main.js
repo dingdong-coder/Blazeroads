@@ -208,6 +208,9 @@ const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
 // Traffic-following state: bumper gap (m) while autodrive/autospeed is
 // being capped by a leader ahead, else null (drives the FOLLOWING chip).
 let followGapForHud = null;
+// True while autodrive is mid-pass in the overtaking lane (drives the
+// OVERTAKING chip instead of FOLLOWING).
+let overtakingForHud = false;
 // Passing rush: whoosh + transient HUD chip when a traffic car draws
 // abeam (see vehicle/passing.js). Timer/text drive the chip in frame().
 const passTracker = createPassTracker();
@@ -260,6 +263,7 @@ function resetCarToRoad(s, keepSpeed) {
   vehicle.s = s;
   draftStrength = 0;
   followGapForHud = null;
+  overtakingForHud = false;
   passTracker.reset();
   passChipTimer = 0;
   passChipText = null;
@@ -533,10 +537,14 @@ function simStep(dt) {
   // supplied) follows a same-direction leader instead of driving through
   // it; autospeed applies the same follow cap to its held speed.
   followGapForHud = null;
+  overtakingForHud = false;
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed,
     traffic: traffic?.getAgents?.() || [],
     playerLength: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+    // Only full autodrive may pull out and pass; autosteer/autospeed keep
+    // following in lane (the driver steers / pedals).
+    allowOvertake: assistMode === 'autodrive',
   } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -546,7 +554,8 @@ function simStep(dt) {
       brake = vehicle.speed > auto.targetSpeed + 5
         ? clamp((vehicle.speed - auto.targetSpeed) / 10, 0, 1) * 0.8 : 0;
       boost = false;
-      if (auto.following) followGapForHud = auto.followGapM;
+      if (auto.overtaking) overtakingForHud = true;
+      else if (auto.following) followGapForHud = auto.followGapM;
     }
   } else if (assistMode === 'autospeed') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -700,6 +709,7 @@ function frame() {
   }
   ui.setDraft?.(draftStrength);
   ui.setFollow?.(followGapForHud);
+  ui.setOvertake?.(started && !paused && overtakingForHud);
   ui.setPass?.(started && !paused && passChipTimer > 0 ? passChipText : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
@@ -727,6 +737,7 @@ function frame() {
         seedCode: seedCode(), assistMode, cameraMode: rig.mode,
         lat: vehicle.latSpeed || 0, draft: draftStrength,
         followGapM: followGapForHud, following: followGapForHud != null,
+        overtaking: overtakingForHud,
         passes: passTracker.passes, lastPass,
       }),
       renderer, scene, camera, vehicle, road, traffic,
