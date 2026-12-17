@@ -387,6 +387,34 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     }
   }
 
+  // ---- Solid-obstacle snapshot (main.js prop collision) -------------------
+  // Plan-view circles for the props the player must not ghost through:
+  // tree trunks, sizeable boulders and houses. Fences are deliberately
+  // excluded — they run almost continuously along both verges, so a
+  // solid fence would wall the player onto the tarmac. Rebuilt only
+  // when tiles stream or houses are (re)assigned; getObstacles()
+  // itself never allocates, so the sim loop can call it every step.
+  let obstacleList = [];
+  function rebuildObstacles() {
+    const list = [];
+    for (const tileRef of activeTiles) {
+      const tile = placements.get(tileRef.key);
+      if (!tile) continue;
+      for (const tree of tile.trees) {
+        list.push({ x: tree.x, z: tree.z, kind: 'tree', radius: 0.38 * tree.scale });
+      }
+      for (const rock of tile.rocks) {
+        if (rock.scale < 0.55) continue; // pebbles get driven over, not into
+        list.push({ x: rock.x, z: rock.z, kind: 'rock', radius: 0.8 * rock.scale });
+      }
+    }
+    for (const slot of housePool) {
+      if (!slot.placement) continue;
+      list.push({ x: slot.placement.x, z: slot.placement.z, kind: 'house', radius: 2.7 });
+    }
+    obstacleList = list;
+  }
+
   // ---- Tile placements ---------------------------------------------------
   const placements = new Map(); // "cx,cz" -> {trees:[], rocks:[]}
   let activeTiles = []; // [{cx,cz,key}] in deterministic spatial order
@@ -564,6 +592,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    rebuildObstacles();
   }
 
   // ---- Season / biome appearance -----------------------------------------
@@ -785,6 +814,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
 
     housesDirty = false;
     lastHouseKey = missingSample ? null : key; // null forces a retry
+    rebuildObstacles();
   }
 
   // ---- Public API -------------------------------------------------------------
@@ -898,6 +928,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       slot.group.visible = false;
     }
     placements.clear();
+    obstacleList = [];
     fenceCache.clear();
     activeTiles = [];
     lastTileKey = null;
@@ -912,7 +943,11 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
 
   applySeason(); // initial counts are 0; sets trunk colour + canopy factors
 
-  return { group, update, setSeason, setBiome, dispose };
+  function getObstacles() {
+    return obstacleList;
+  }
+
+  return { group, update, setSeason, setBiome, dispose, getObstacles };
 }
 
 export default createProps;

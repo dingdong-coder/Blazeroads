@@ -63,7 +63,9 @@ export const BIOME_NAMES = ["hills", "offworld"];
 
 // ---- Props (src/world/props.js, imports three) ------------------------------
 // createProps({road, terrain, seed, biome, season}) → {
-//   group, update(focus:{x,z,y,s,heading}) , setSeason(season), setBiome(biome), dispose()
+//   group, update(focus:{x,z,y,s,heading}) , setSeason(season), setBiome(biome), dispose(),
+//   getObstacles() → [{x,z,kind:'tree'|'rock'|'house',radius}]  (solid-prop
+//     snapshot for vehicle/propCollision.js; fences excluded by design)
 // }
 // InstancedMesh pools only (trees, rocks, fence posts). No per-frame allocation.
 //
@@ -114,6 +116,13 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   lane to pass a slower right-lane leader when oncoming traffic is
 //   clear and the road ahead allows it; overtaking reports the pass.
 //
+// ---- Prop collision (src/vehicle/propCollision.js, PURE) ----------------------
+// resolvePropCollision(player{x,z,heading,speed,vx?,vz?,length?,width?},
+//   obstacles[{x,z,kind,radius}]) → null | {kind, targetX, targetZ,
+//   targetSpeedMps, relSpeedMps, penetrationM, strength}
+//   player box vs obstacle circles in world space; eases the player out
+//   to just touching and bleeds speed by closing speed × per-kind factor.
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

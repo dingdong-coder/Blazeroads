@@ -2,6 +2,19 @@
 
 ## Latest Changes
 
+- **Solid roadside props**: trees, boulders and houses are no longer
+  ghostly — driving off-road into a trunk, a rock or a house wall now
+  eases the car out to just touching and bleeds speed in proportion to
+  how hard it was hit (a dead-centre trunk stops you, a glancing brush
+  along a boulder only scrubs a little, and reversing into a rock bleeds
+  reverse speed too), with the same synthesised thud, camera jolt and a
+  HUD chip naming the prop (`TREE · 42 km/h`), while a motorbike still
+  threads gaps a coupe would catch. Pure resolution logic lives in
+  `src/vehicle/propCollision.js` (`resolvePropCollision`) with unit
+  tests, fed by a `getObstacles()` snapshot in `src/world/props.js`;
+  fences deliberately stay pass-through so the roadside fences never
+  wall you onto the tarmac, and the drive stays zen throughout — no
+  spin-outs, no failing, and `R` still puts the car back on the road.
 - **Wheel spray**: the tyres now visibly throw up whatever surface they
   are on — tan dust when driving off-road, a bright rooster tail when
   ploughing through a lake, fine mist off the rear wheels on a wet road

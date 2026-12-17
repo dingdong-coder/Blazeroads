@@ -16,6 +16,7 @@ import { computeAutodrive } from './vehicle/autodrive.js';
 import { computeDraft } from './vehicle/drafting.js';
 import { createPassTracker } from './vehicle/passing.js';
 import { resolveTrafficCollision } from './vehicle/collision.js';
+import { resolvePropCollision } from './vehicle/propCollision.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -235,6 +236,10 @@ let bumpChipTimer = 0;
 let bumpChipText = null;
 let bumps = 0;
 let lastBump = null;
+// Solid roadside props (propCollision.js): a tree/rock/house contact
+// shares the bump cooldown/thud above; propHits counts them for debug.
+let propHits = 0;
+let lastPropHit = null;
 const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
 const VEHICLE_WIDTHS = { coupe: 1.95, bike: 0.7, coach: 2.5 };
 function groundInfo(x, z, heading, hintS) {
@@ -293,6 +298,7 @@ function resetCarToRoad(s, keepSpeed) {
   bumpChipTimer = 0;
   bumpChipText = null;
   lastBump = null;
+  lastPropHit = null;
 }
 
 // ---------- camera / input / audio / ui ----------
@@ -668,6 +674,49 @@ function simStep(dt) {
     }
   }
 
+  // Solid roadside props: a tree trunk, boulder or house wall the
+  // player's box now overlaps eases the car out to just touching and
+  // bleeds speed by how hard it was hit (propCollision.js), instead
+  // of ghosting through the scenery. Shares the bump thud/jolt/chip
+  // (named by prop kind) with traffic contacts, cooldown included.
+  {
+    const hit = resolvePropCollision(
+      {
+        x: vehicle.x, z: vehicle.z, heading: vehicle.heading,
+        speed: vehicle.speed, vx: vehicle.vx, vz: vehicle.vz,
+        length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+        width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
+      },
+      props?.getObstacles?.() || [],
+    );
+    if (hit) {
+      vehicle.x = hit.targetX;
+      vehicle.z = hit.targetZ;
+      vehicle.speed = hit.targetSpeedMps;
+      const sy = Math.sin(vehicle.heading), cy = Math.cos(vehicle.heading);
+      vehicle.vx = vehicle.speed * -sy + (vehicle.latSpeed || 0) * cy;
+      vehicle.vz = vehicle.speed * -cy + (vehicle.latSpeed || 0) * -sy;
+      if (Array.isArray(vehicle.wheels)) {
+        const Rw = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+        for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw;
+      }
+      const g3 = groundInfo(vehicle.x, vehicle.z, vehicle.heading, carS);
+      carS = g3.near.s;
+      vehicle.s = carS;
+      vehicle.y = g3.y;
+      vehicle._slope = g3.slope;
+      vehicle._onRoad = g3.onRoad;
+      vehicle._lat = g3.near.lat;
+      vehicle._wheelGround = g3.wheelGround;
+      if (bumpCooldown <= 0) {
+        bumpCooldown = 0.5;
+        pendingBump = hit;
+        lastPropHit = hit;
+        propHits += 1;
+      }
+    }
+  }
+
   const travelled = Math.abs(vehicle.speed) * dt;
   odometerM += travelled;
   profile.totalDistanceM += travelled;
@@ -739,9 +788,12 @@ function frame() {
     audio.bump?.(ev.strength);
     rig.addTrauma?.(0.18 + 0.5 * ev.strength);
     const relDisplay = ev.relSpeedMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+    // Prop contacts (propCollision.js) carry targetX and name the prop;
+    // traffic contacts keep the plain BUMP label.
+    const bumpName = ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
-      ? `BUMP · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
-      : 'BUMP';
+      ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
+      : bumpName;
     bumpChipTimer = 1.4;
   }
   pendingBump = null;
@@ -843,6 +895,7 @@ function frame() {
         hornedAgents: (traffic?.getAgents?.() || []).filter((a) => a.horned).length,
         passes: passTracker.passes, lastPass,
         bumps, lastBump,
+        propHits, lastPropHit,
         spray: spray.getState?.() || null,
       }),
       renderer, scene, camera, vehicle, road, traffic,

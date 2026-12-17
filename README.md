@@ -77,6 +77,12 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 - **Horn** — hold `N` for a synthesised two-tone horn and watch the road
   react: the car ahead in your lane pulls away so you can pass, and
   oncoming cars hug the edge as they go by.
+- **Solid roadside props** — trees, boulders and houses are solid too:
+  run into one off-road and the car eases out to just touching, bleeding
+  speed by how squarely you hit it (a trunk dead-centre stops you, a
+  glancing rock only scrubs) with a thud, a jolt and a `TREE`/`ROCK`/
+  `HOUSE` chip. Fences stay pass-through, so cutting across a field
+  through a fence gap is still yours to do.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with
