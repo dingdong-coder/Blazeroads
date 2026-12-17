@@ -217,6 +217,10 @@ const passTracker = createPassTracker();
 let passChipTimer = 0;
 let passChipText = null;
 let lastPass = null;
+// True while the horn is held (outer let: the getState debug closure
+// created on the first frame must read the current value, like the
+// follow/overtake HUD flags above).
+let honking = false;
 const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
 function groundInfo(x, z, heading, hintS) {
   const near = road.nearest(x, z, hintS);
@@ -283,7 +287,7 @@ const ui = createUI();
 ui.setHUDVisible?.(true); // unhide #hud (starts hidden in HTML); CSS gates on is-driving
 input.attachTouch?.({
   steer: $('touch-steer'), throttle: $('touch-throttle'),
-  boost: $('touch-boost'), handbrake: $('touch-handbrake'),
+  boost: $('touch-boost'), handbrake: $('touch-handbrake'), horn: $('touch-horn'),
 });
 if (input.onAction !== undefined) input.onAction = onAction;
 ui.onSetting = onSetting;
@@ -637,7 +641,15 @@ function frame() {
   terrain.update(vehicle.x, vehicle.z, carS);
   roadMesh.update(carS);
   props.update({ x: vehicle.x, z: vehicle.z, y: vehicle.y, s: carS, heading: vehicle.heading });
-  traffic?.update(dt, carS);
+  // Horn: while held, sound it and startle the nearest traffic ahead —
+  // a same-direction car in your lane pulls away, an oncoming car hugs
+  // the edge (trafficFollow.js applyHornReaction). Silenced on pause.
+  honking = Boolean(started && !paused && input.getState().horn);
+  audio.setHorn?.(honking);
+  traffic?.update(dt, carS, honking ? {
+    s: carS, lat: vehicle._lat || 0,
+    length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+  } : null);
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
@@ -710,6 +722,7 @@ function frame() {
   ui.setDraft?.(draftStrength);
   ui.setFollow?.(followGapForHud);
   ui.setOvertake?.(started && !paused && overtakingForHud);
+  ui.setHorn?.(honking);
   ui.setPass?.(started && !paused && passChipTimer > 0 ? passChipText : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
@@ -738,6 +751,8 @@ function frame() {
         lat: vehicle.latSpeed || 0, draft: draftStrength,
         followGapM: followGapForHud, following: followGapForHud != null,
         overtaking: overtakingForHud,
+        honking,
+        hornedAgents: (traffic?.getAgents?.() || []).filter((a) => a.horned).length,
         passes: passTracker.passes, lastPass,
       }),
       renderer, scene, camera, vehicle, road, traffic,

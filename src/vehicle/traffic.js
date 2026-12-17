@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createRNG } from '../world/rng.js';
-import { stepTrafficAgents, clearRespawnS } from './trafficFollow.js';
+import { stepTrafficAgents, clearRespawnS, applyHornReaction, hornEdgeOffsetM } from './trafficFollow.js';
 
 const PAINTS = [0x446688, 0xc0c4c8, 0x70788089 & 0xffffff, 0x8a3324, 0x2e5e4e, 0xd8d3c3, 0x365f8a, 0x7a6a3a];
 
@@ -68,24 +68,28 @@ export function createTraffic({ road, seed, count = 9 }) {
       cruise,        // free-road pace it pulls back up to
       braking: false,
       dir: oncoming ? -1 : 1,
+      hornT: 0, edgeT: 0, // horn-reaction timers (see trafficFollow.js)
       lane: oncoming ? -1.75 : 1.75,
       occupiedLane: oncoming ? -1.75 : 1.75, // width-clamped lane, set in update()
     });
   }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
-  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false }));
+  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false, horned: false }));
   return {
     group,
     getAgents() {
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i], s = snapshot[i];
         s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length; s.braking = !!a.braking;
+        s.horned = (a.hornT || 0) > 0 || (a.edgeT || 0) > 0;
       }
       return snapshot;
     },
-    update(dt, focusS) {
+    update(dt, focusS, honk = null) {
       const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
+      // A held horn startles the nearest car ahead (pull-away / edge hug).
+      if (honk) applyHornReaction(agents, honk);
       // Car following: a faster car settling in behind a slower leader
       // (and pulling away again once clear) instead of passing through
       // it. Oncoming cars follow their own lane-mates the same way.
@@ -97,6 +101,7 @@ export function createTraffic({ road, seed, count = 9 }) {
           a.s = clearRespawnS(focusS + 650 + rng.range(0, 400), a, agents);
           a.speed = a.cruise;
           a.braking = false;
+          a.hornT = 0; a.edgeT = 0;
         }
         // Brake lights flare while following/closing, steady otherwise.
         const tailLevel = a.braking ? 3.4 : 1.2;
@@ -105,7 +110,11 @@ export function createTraffic({ road, seed, count = 9 }) {
         }
         const smp = road.sampleAt(a.s);
         const hw = road.widthAt(a.s);
-        const lane = Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55);
+        // Honked-at oncoming cars hug the edge: shift outward (clamped so
+        // they stay on the tarmac) on top of the usual lane clamp.
+        const edgeShift = Math.sign(a.lane || -1.75) * hornEdgeOffsetM(a);
+        const lane = Math.max(-hw * 0.68, Math.min(hw * 0.68,
+          Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55) + edgeShift));
         a.occupiedLane = lane; // snapshot lane = the lane actually occupied
         a.group.position.set(
           smp.x + smp.rightX * lane,

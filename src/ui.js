@@ -112,6 +112,7 @@ export function createUI(callbacks) {
   const followBadge = byId('follow-badge');
   const passBadge = byId('pass-badge');
   const overtakeBadge = byId('overtake-badge');
+  const hornBadge = byId('horn-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -147,6 +148,7 @@ export function createUI(callbacks) {
     setFollow,
     setPass,
     setOvertake,
+    setHorn,
     showStart,
     hideStart,
     showPause,
@@ -679,6 +681,12 @@ export function createUI(callbacks) {
   function setOvertake(active) {
     if (!overtakeBadge) return;
     overtakeBadge.hidden = !active;
+  }
+
+  // Horn indicator: shown while the horn is being held.
+  function setHorn(active) {
+    if (!hornBadge) return;
+    hornBadge.hidden = !active;
   }
 
   // ---- Screens -------------------------------------------------------------------

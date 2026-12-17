@@ -39,6 +39,7 @@ const HELD_CODES = new Set([
   'KeyD', 'ArrowRight', // steer +
   'ShiftLeft', 'ShiftRight', // boost
   'Space', // handbrake
+  'KeyN', // horn (held)
 ]);
 
 const PREVENT_DEFAULT_CODES = new Set([
@@ -81,6 +82,7 @@ export function createInput() {
     steer: 0,
     boost: false,
     handbrake: false,
+    horn: false,
   };
 
   // Mouse steering (right-drag, or Alt+left-drag, on the canvas).
@@ -90,12 +92,13 @@ export function createInput() {
   let mousePointerId = null;
 
   // Touch state.
-  let touchEls = { steer: null, throttle: null, brake: null, boost: null, handbrake: null };
+  let touchEls = { steer: null, throttle: null, brake: null, boost: null, handbrake: null, horn: null };
   const touchButtons = {
     throttle: false,
     brake: false,
     boost: false,
     handbrake: false,
+    horn: false,
     steerLeft: false,
     steerRight: false,
   };
@@ -258,7 +261,7 @@ export function createInput() {
     }
     if (!pad) {
       prevPadButtons.fill(false);
-      return { steer: 0, throttle: 0, brake: 0, boost: false, handbrake: false };
+      return { steer: 0, throttle: 0, brake: 0, boost: false, handbrake: false, horn: false };
     }
 
     // Stick steer with a radial deadzone of 0.18, rescaled past it.
@@ -281,6 +284,7 @@ export function createInput() {
     const padBrake = btnValue(6);
     const padBoost = !!(btn(4) && btn(4).pressed);
     const padHandbrake = !!(btn(1) && btn(1).pressed);
+    const padHorn = !!(btn(8) && btn(8).pressed); // Back/Select (held)
 
     // Edge-triggered actions (checked before prev-state is overwritten).
     for (let i = 0; i < prevPadButtons.length; i++) {
@@ -290,7 +294,7 @@ export function createInput() {
       prevPadButtons[i] = pressed;
     }
 
-    return { steer: padSteer, throttle: padThrottle, brake: padBrake, boost: padBoost, handbrake: padHandbrake };
+    return { steer: padSteer, throttle: padThrottle, brake: padBrake, boost: padBoost, handbrake: padHandbrake, horn: padHorn };
   }
 
   // --- touch --------------------------------------------------------------------
@@ -359,7 +363,7 @@ export function createInput() {
       }
     }
     touchListenerRecords = [];
-    touchEls = { steer: null, throttle: null, brake: null, boost: null, handbrake: null };
+    touchEls = { steer: null, throttle: null, brake: null, boost: null, handbrake: null, horn: null };
     for (const k of Object.keys(touchButtons)) touchButtons[k] = false;
   }
 
@@ -372,6 +376,7 @@ export function createInput() {
       brake: els.brake || null, // optional extra; not in the contract shape
       boost: els.boost || null,
       handbrake: els.handbrake || null,
+      horn: els.horn || null, // optional extra (touch Horn button)
       steerLeft: els.steerLeft || null, // optional extras, only if provided
       steerRight: els.steerRight || null,
     };
@@ -381,6 +386,7 @@ export function createInput() {
     const buttonGroups = [
       ['boost', els.boost],
       ['handbrake', els.handbrake],
+      ['horn', els.horn],
       ['steerLeft', els.steerLeft],
       ['steerRight', els.steerRight],
     ];
@@ -405,6 +411,7 @@ export function createInput() {
     const kbBrake = held.has('KeyS') || held.has('ArrowDown') ? 1 : 0;
     const kbBoost = held.has('ShiftLeft') || held.has('ShiftRight');
     const kbHandbrake = held.has('Space');
+    const kbHorn = held.has('KeyN');
 
     const pad = pollGamepad();
 
@@ -433,6 +440,7 @@ export function createInput() {
 
     const touchBoost = touchButtons.boost || checkedFlag(touchEls.boost);
     const touchHandbrake = touchButtons.handbrake || checkedFlag(touchEls.handbrake);
+    const touchHorn = touchButtons.horn || checkedFlag(touchEls.horn);
 
     state.throttle = clamp(Math.max(kbThrottle, pad.throttle, touchThrottle), 0, 1);
     state.brake = clamp(Math.max(kbBrake, pad.brake, touchBrake), 0, 1);
@@ -443,6 +451,7 @@ export function createInput() {
     );
     state.boost = !!(kbBoost || pad.boost || touchBoost);
     state.handbrake = !!(kbHandbrake || pad.handbrake || touchHandbrake);
+    state.horn = !!(kbHorn || pad.horn || touchHorn);
     return state;
   }
 

@@ -27,6 +27,11 @@ export function createAudio() {
   let passSrc = null;
   let passFilter = null;
   let passGain = null;
+  let hornOscA = null;
+  let hornOscB = null;
+  let hornGain = null;
+  let hornOn = false;
+  let lastHornGain = 0;
 
   const vols = { master: 0.8, engine: 0.7, wind: 0.6, tyre: 0.6 };
   let muted = false;
@@ -248,6 +253,31 @@ export function createAudio() {
       passGain.connect(master);
       passSrc.start();
 
+      // Horn: dual saw tones (400 + 500 Hz, the classic two-tone car horn)
+      // through a lowpass into hornGain, silent until setHorn(true).
+      hornGain = ctx.createGain();
+      hornGain.gain.value = 0;
+      lastHornGain = 0;
+      const hornFilter = ctx.createBiquadFilter();
+      hornFilter.type = 'lowpass';
+      hornFilter.frequency.value = 2400;
+      hornFilter.Q.value = 0.5;
+      hornFilter.connect(hornGain);
+      hornGain.connect(master);
+      hornOscA = ctx.createOscillator();
+      hornOscA.type = 'sawtooth';
+      hornOscA.frequency.value = 400;
+      hornOscB = ctx.createOscillator();
+      hornOscB.type = 'sawtooth';
+      hornOscB.frequency.value = 500;
+      const hornMixB = ctx.createGain();
+      hornMixB.gain.value = 0.7;
+      hornOscA.connect(hornFilter);
+      hornOscB.connect(hornMixB);
+      hornMixB.connect(hornFilter);
+      hornOscA.start();
+      hornOscB.start();
+
       return true;
     } catch (e) {
       ctx = null;
@@ -255,6 +285,7 @@ export function createAudio() {
       windGain = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
       windSrc = tyreSrc = null;
       passSrc = passFilter = passGain = null;
+      hornOscA = hornOscB = hornGain = null;
       return false;
     }
   }
@@ -366,6 +397,22 @@ export function createAudio() {
     } catch (e) { /* param scheduling unavailable headless */ }
   }
 
+  // Held horn: `on` while the horn key/button is down. Fast attack so a
+  // tap still blips, slightly slower release so it does not click off.
+  // Idempotent per-frame, safe before unlock() (state is remembered and
+  // the graph seeds silent, so a horn held through unlock stays quiet
+  // until the next setHorn call re-applies it).
+  function setHorn(on) {
+    if (disposed) return;
+    hornOn = !!on;
+    if (!ctx || !hornGain) return;
+    const target = hornOn ? 0.14 : 0;
+    if (Math.abs(target - lastHornGain) > 0.001) {
+      hornGain.gain.setTargetAtTime(target, ctx.currentTime, hornOn ? 0.012 : 0.035);
+      lastHornGain = target;
+    }
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -393,6 +440,8 @@ export function createAudio() {
       try { if (windSrc) windSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (tyreSrc) tyreSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (passSrc) passSrc.stop(); } catch (e) { /* already stopped */ }
+      try { if (hornOscA) hornOscA.stop(); } catch (e) { /* already stopped */ }
+      try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
       try {
         const p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -401,7 +450,8 @@ export function createAudio() {
     ctx = master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
     windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
     passSrc = passFilter = passGain = null;
+    hornOscA = hornOscB = hornGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, dispose };
 }

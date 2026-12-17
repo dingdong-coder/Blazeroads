@@ -28,6 +28,14 @@ export const TRAFFIC_FOLLOW = {
   gain: 0.45,       // target-speed change per metre of gap error
   laneTolM: 1.0,    // agents within this lateral distance share a lane
   rangeM: 120,      // ignore leaders further ahead than this (bumper gap)
+  hornRangeM: 55,        // honk reaches a same-direction car this far ahead
+  hornOncomingRangeM: 80, // …and an oncoming car this far ahead
+  hornLaneTolM: 2.4,     // same-direction reaction needs the car in/near your lane
+  hornDurationS: 3.5,    // how long a honked-at car keeps reacting
+  hornBoostMul: 1.45,    // same-direction car pulls away at cruise × this …
+  hornBoostAddMps: 2,    // … plus this, capped by hornMaxSpeedMps
+  hornMaxSpeedMps: 34,
+  hornEdgeOffsetM: 0.7,  // oncoming car hugs the road edge this much further out
 };
 
 const DEFAULT_LENGTH = 4.6;
@@ -71,9 +79,70 @@ export function desiredGapM(speed) {
   return TRAFFIC_FOLLOW.minGapM + TRAFFIC_FOLLOW.headwayS * Math.max(0, finiteOr(speed, 0));
 }
 
+// Free-road pace right now: a honked-at same-direction car (hornT > 0)
+// pulls away faster than its cruise for a few seconds, then settles back.
+export function effectiveCruiseMps(a) {
+  const cruise = agentCruise(a);
+  if (finiteOr(a?.hornT, 0) > 0) {
+    const boosted = cruise * TRAFFIC_FOLLOW.hornBoostMul + TRAFFIC_FOLLOW.hornBoostAddMps;
+    return Math.min(boosted, Math.max(cruise, TRAFFIC_FOLLOW.hornMaxSpeedMps));
+  }
+  return cruise;
+}
+
+// Lateral hug-the-edge offset (m, magnitude) for a honked-at oncoming car,
+// ramping in fast and easing out as edgeT runs down. traffic.js applies it
+// outward (away from the centreline) on top of the agent's lane.
+export function hornEdgeOffsetM(a) {
+  const t = finiteOr(a?.edgeT, 0);
+  if (t <= 0) return 0;
+  const rampIn = clamp((TRAFFIC_FOLLOW.hornDurationS - t) / 0.4, 0, 1);
+  const rampOut = clamp(t / 0.6, 0, 1);
+  return TRAFFIC_FOLLOW.hornEdgeOffsetM * Math.min(rampIn, rampOut);
+}
+
+// A horn blast (honk = { s, lat?, length? }, player-centred) startles the
+// nearest relevant traffic car: a same-direction car ahead in your lane
+// pulls away (hornT — see effectiveCruiseMps), and the nearest oncoming
+// car ahead hugs the edge (edgeT — see hornEdgeOffsetM). Only the nearest
+// car of each kind reacts; holding the horn keeps refreshing the timers.
+// Returns how many agents reacted (0..2).
+export function applyHornReaction(agents, honk) {
+  if (!Array.isArray(agents) || !honk || !Number.isFinite(honk.s)) return 0;
+  const pS = honk.s;
+  const pLat = finiteOr(honk.lat, 0);
+  const pLen = Math.max(1, finiteOr(honk.length, DEFAULT_LENGTH));
+  let sameBest = null, sameGap = Infinity;
+  let onBest = null, onGap = Infinity;
+  for (const a of agents) {
+    if (!a || !Number.isFinite(a.s)) continue;
+    const bumperGap = (a.s - pS) - (pLen + agentLen(a)) / 2;
+    const lateralM = Math.abs(agentLane(a) - pLat);
+    if (agentDir(a) > 0) {
+      if (lateralM <= TRAFFIC_FOLLOW.hornLaneTolM && bumperGap >= -2
+        && bumperGap <= TRAFFIC_FOLLOW.hornRangeM && bumperGap < sameGap) {
+        sameBest = a; sameGap = bumperGap;
+      }
+    } else if (bumperGap >= -2 && bumperGap <= TRAFFIC_FOLLOW.hornOncomingRangeM
+      && lateralM <= 5.2 && bumperGap < onGap) {
+      onBest = a; onGap = bumperGap;
+    }
+  }
+  let reacted = 0;
+  if (sameBest) {
+    sameBest.hornT = Math.max(finiteOr(sameBest.hornT, 0), TRAFFIC_FOLLOW.hornDurationS);
+    reacted++;
+  }
+  if (onBest) {
+    onBest.edgeT = Math.max(finiteOr(onBest.edgeT, 0), TRAFFIC_FOLLOW.hornDurationS);
+    reacted++;
+  }
+  return reacted;
+}
+
 // Wanted speed for one agent given its leader (or null for free road).
 export function targetSpeedFor(a, leaderInfo) {
-  const cruise = agentCruise(a);
+  const cruise = effectiveCruiseMps(a);
   if (!leaderInfo) return cruise;
   const leaderSpeed = Math.max(0, finiteOr(leaderInfo.leader.speed, 0));
   const gapErr = leaderInfo.gapM - desiredGapM(a.speed);
@@ -97,8 +166,17 @@ export function stepTrafficAgents(agents, dt) {
     if (!Number.isFinite(a.cruise)) a.cruise = Math.max(0, finiteOr(a.speed, 0));
     a.speed = clamp(finiteOr(a.speed, a.cruise), 0, Math.max(a.cruise, finiteOr(a.speed, 0)));
     a.braking = false;
+    if (!Number.isFinite(a.hornT)) a.hornT = 0;
+    if (!Number.isFinite(a.edgeT)) a.edgeT = 0;
   }
   if (stepDt <= 0) return agents;
+
+  // Horn reactions run down in real time, whatever the follow logic does.
+  for (const a of agents) {
+    if (!a || !Number.isFinite(a.s)) continue;
+    a.hornT = Math.max(0, finiteOr(a.hornT, 0) - stepDt);
+    a.edgeT = Math.max(0, finiteOr(a.edgeT, 0) - stepDt);
+  }
 
   // 1) Pick a target speed and rate-limit the difference, per agent,
   //    against the positions at the start of the step.

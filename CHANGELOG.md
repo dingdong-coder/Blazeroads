@@ -2,6 +2,16 @@
 
 ## Latest Changes
 
+- **Horn**: holding `N` (gamepad Back, or the touch Horn button) now sounds
+  a synthesised two-tone horn — shown by a `HORN` HUD chip — and the
+  traffic ahead actually reacts to it: the nearest same-direction car in
+  your lane pulls away above its cruising speed for a few seconds so the
+  road ahead clears, while the nearest oncoming car hugs the edge of the
+  road, and both settle back to normal once the honking stops. The
+  reaction logic is pure and unit-tested in `src/vehicle/trafficFollow.js`
+  (`applyHornReaction`, `effectiveCruiseMps`, `hornEdgeOffsetM`), the
+  dual-tone sound is enveloped on its own channel in `src/audio.js`, and
+  a honked-at follower still keeps its gap behind the car ahead of it.
 - **Autodrive overtaking**: full Autodrive now pulls out into the left lane
   to pass a slower same-direction leader instead of following it forever,
   accelerating back to cruising speed alongside and tucking back into the

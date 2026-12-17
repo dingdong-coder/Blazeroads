@@ -27,12 +27,13 @@ npm run build      # production build into dist/
 | `F` / `G` | Autodrive on-off / cycle assist (Autodrive · Autosteer · Autospeed) |
 | `J` + `I`/`K` | Cruise control + speed |
 | `H` | Headlights |
+| `N` (hold) | Horn — traffic ahead reacts |
 | `Q` / `E` | Previous / next scene (season × time × weather) |
 | `T` / `U` / `P` / `M` | Cinematic cam / hide UI / pause / mute |
 
-Touch (phones/tablets): throttle + steering sliders and Boost/Handbrake buttons.
+Touch (phones/tablets): throttle + steering sliders and Boost/Handbrake/Horn buttons.
 Gamepad: left stick steers, RT/LT accelerate/brake, LB boost, B handbrake,
-X reset, Y camera, RB cruise+, Start pause.
+X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
@@ -67,6 +68,9 @@ X reset, Y camera, RB cruise+, Start pause.
   lane at a sensible gap (brake lights flare as they slow), forming
   natural platoons to draft behind instead of driving through each
   other at a fixed speed.
+- **Horn** — hold `N` for a synthesised two-tone horn and watch the road
+  react: the car ahead in your lane pulls away so you can pass, and
+  oncoming cars hug the edge as they go by.
 - **Sound** — fully synthesised engine (with a fake gearbox), wind and tyre
   noise that changes with surface. No audio files.
 - **Real physics** — a per-wheel model: each wheel carries its own load

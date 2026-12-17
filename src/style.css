@@ -443,6 +443,17 @@ kbd {
   display: none;
 }
 
+.horn-badge {
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fda4af;
+  font-weight: 700;
+}
+
+.horn-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

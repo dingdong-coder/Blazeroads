@@ -124,7 +124,7 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //
 // ---- Input (src/input.js, DOM) -----------------------------------------------
 // createInput() → {
-//   getState() → { throttle, brake, steer, boost, handbrake },  // polls gamepad too
+//   getState() → { throttle, brake, steer, boost, handbrake, horn },  // polls gamepad too
 //   onAction: null | ((action:string)=>void),  // 'reset','camera','weatherNext',
 //     // 'weatherPrev','sceneNext','scenePrev','autodrive','cruise','headlights',
 //     // 'cine','hideUI','pause','mute','cruiseUp','cruiseDown'
@@ -133,7 +133,8 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //
 // ---- Audio (src/audio.js) -----------------------------------------------------
 // createAudio() → { unlock(), setEngine({speedFrac,throttle,surface}), setMuted(b),
-//                   setVolume(channel, v01), dispose() }
+//                   setVolume(channel, v01), whoosh(strength, relSpeedMps),
+//                   setHorn(on), dispose() }
 //   channels: 'master' | 'engine' | 'wind' | 'tyre'
 //
 // ---- UI (src/ui.js + index.html + src/style.css) ------------------------------
