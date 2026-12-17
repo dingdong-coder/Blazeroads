@@ -454,6 +454,17 @@ kbd {
   display: none;
 }
 
+.bump-badge {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.bump-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

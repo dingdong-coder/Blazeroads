@@ -1,6 +1,9 @@
 // Lightweight traffic: simple cars circulating on the road ribbon.
 // Same-direction cars use the right lane, oncoming cars the left —
-// like the player's car they pass through scenery (zen rules: no crashes).
+// like the player's car they pass through scenery (zen rules: no
+// crashes) — but not through each other or the player: traffic follows
+// its leader (trafficFollow.js) and the player resolves gently out of
+// an overlap instead of ghosting through (collision.js).
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createRNG } from '../world/rng.js';

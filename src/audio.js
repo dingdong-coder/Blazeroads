@@ -30,6 +30,8 @@ export function createAudio() {
   let hornOscA = null;
   let hornOscB = null;
   let hornGain = null;
+  let bumpSrc = null;
+  let bumpGain = null;
   let hornOn = false;
   let lastHornGain = 0;
 
@@ -278,6 +280,22 @@ export function createAudio() {
       hornOscA.start();
       hornOscB.start();
 
+      // Bump thud: the same noise buffer through a low lowpass, silent
+      // until bump() envelopes one dull knock for a traffic contact.
+      bumpSrc = ctx.createBufferSource();
+      bumpSrc.buffer = noiseBuffer;
+      bumpSrc.loop = true;
+      const bumpFilter = ctx.createBiquadFilter();
+      bumpFilter.type = 'lowpass';
+      bumpFilter.frequency.value = 240;
+      bumpFilter.Q.value = 0.8;
+      bumpGain = ctx.createGain();
+      bumpGain.gain.value = 0;
+      bumpSrc.connect(bumpFilter);
+      bumpFilter.connect(bumpGain);
+      bumpGain.connect(master);
+      bumpSrc.start();
+
       return true;
     } catch (e) {
       ctx = null;
@@ -286,6 +304,7 @@ export function createAudio() {
       windSrc = tyreSrc = null;
       passSrc = passFilter = passGain = null;
       hornOscA = hornOscB = hornGain = null;
+      bumpSrc = bumpGain = null;
       return false;
     }
   }
@@ -413,6 +432,23 @@ export function createAudio() {
     }
   }
 
+  // Dull thud of a gentle traffic contact (collision.js). `strength`
+  // 0..1 scales the knock; a retrigger just re-envelopes the same
+  // channel, so a scrape reads as one prolonged dull rub. Safe no-op
+  // before unlock() and when muted (master already silences it).
+  function bump(strength) {
+    if (disposed || !ctx || !bumpGain || muted) return;
+    const s = clamp01(strength);
+    if (s <= 0.02) return;
+    const now = ctx.currentTime;
+    const dur = 0.16 + 0.12 * s;
+    try {
+      bumpGain.gain.cancelScheduledValues(now);
+      bumpGain.gain.setValueAtTime(Math.max(bumpGain.gain.value, 0.5 * s), now);
+      bumpGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    } catch (e) { /* param scheduling unavailable headless */ }
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -442,6 +478,7 @@ export function createAudio() {
       try { if (passSrc) passSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscA) hornOscA.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
+      try { if (bumpSrc) bumpSrc.stop(); } catch (e) { /* already stopped */ }
       try {
         const p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -451,7 +488,8 @@ export function createAudio() {
     windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
     passSrc = passFilter = passGain = null;
     hornOscA = hornOscB = hornGain = null;
+    bumpSrc = bumpGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, dispose };
 }

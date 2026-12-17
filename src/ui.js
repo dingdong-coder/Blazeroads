@@ -113,6 +113,7 @@ export function createUI(callbacks) {
   const passBadge = byId('pass-badge');
   const overtakeBadge = byId('overtake-badge');
   const hornBadge = byId('horn-badge');
+  const bumpBadge = byId('bump-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -149,6 +150,7 @@ export function createUI(callbacks) {
     setPass,
     setOvertake,
     setHorn,
+    setBump,
     showStart,
     hideStart,
     showPause,
@@ -687,6 +689,24 @@ export function createUI(callbacks) {
   function setHorn(active) {
     if (!hornBadge) return;
     hornBadge.hidden = !active;
+  }
+
+  // Traffic-contact indicator: main shows it briefly (with the impact
+  // speed) when the car bumps a traffic car, then passes null.
+  let lastBumpText = null;
+  function setBump(text) {
+    if (!bumpBadge) return;
+    if (text == null || text === '') {
+      if (!bumpBadge.hidden) bumpBadge.hidden = true;
+      lastBumpText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBumpText) {
+      bumpBadge.textContent = t;
+      lastBumpText = t;
+    }
+    bumpBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

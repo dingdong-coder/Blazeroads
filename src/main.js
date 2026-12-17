@@ -14,6 +14,7 @@ import { createTraffic } from './vehicle/traffic.js';
 import { computeAutodrive } from './vehicle/autodrive.js';
 import { computeDraft } from './vehicle/drafting.js';
 import { createPassTracker } from './vehicle/passing.js';
+import { resolveTrafficCollision } from './vehicle/collision.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -221,7 +222,17 @@ let lastPass = null;
 // created on the first frame must read the current value, like the
 // follow/overtake HUD flags above).
 let honking = false;
+// Solid traffic: a contact resolves the player out of the other car's
+// box (collision.js); pendingBump is sounded/jolted once per frame in
+// frame(), bumpCooldown stops a scrape machine-gunning the thud.
+let pendingBump = null;
+let bumpCooldown = 0;
+let bumpChipTimer = 0;
+let bumpChipText = null;
+let bumps = 0;
+let lastBump = null;
 const VEHICLE_LENGTHS = { coupe: 4.6, bike: 2.2, coach: 12 };
+const VEHICLE_WIDTHS = { coupe: 1.95, bike: 0.7, coach: 2.5 };
 function groundInfo(x, z, heading, hintS) {
   const near = road.nearest(x, z, hintS);
   const halfW = road.widthAt(near.s);
@@ -272,6 +283,11 @@ function resetCarToRoad(s, keepSpeed) {
   passChipTimer = 0;
   passChipText = null;
   lastPass = null;
+  pendingBump = null;
+  bumpCooldown = 0;
+  bumpChipTimer = 0;
+  bumpChipText = null;
+  lastBump = null;
 }
 
 // ---------- camera / input / audio / ui ----------
@@ -608,6 +624,45 @@ function simStep(dt) {
   vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
 
+  // Solid traffic: if the player's box now overlaps a traffic car, ease
+  // the car out to just touching and cap/bleed its speed (collision.js)
+  // instead of ghosting through. Sound/jolt/chip fire once per frame.
+  bumpCooldown -= dt;
+  {
+    const hit = resolveTrafficCollision(
+      {
+        s: carS, lat: g2.near.lat, speed: vehicle.speed,
+        length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+        width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
+      },
+      traffic?.getAgents?.() || [],
+    );
+    if (hit) {
+      const smp = road.sampleAt(hit.targetS);
+      vehicle.x = smp.x + smp.rightX * hit.targetLat;
+      vehicle.z = smp.z + smp.rightZ * hit.targetLat;
+      vehicle.y = smp.y;
+      vehicle.speed = hit.targetSpeedMps;
+      const sy = Math.sin(vehicle.heading), cy = Math.cos(vehicle.heading);
+      vehicle.vx = vehicle.speed * -sy + (vehicle.latSpeed || 0) * cy;
+      vehicle.vz = vehicle.speed * -cy + (vehicle.latSpeed || 0) * -sy;
+      if (Array.isArray(vehicle.wheels)) {
+        const Rw = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+        for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw;
+      }
+      carS = hit.targetS;
+      vehicle.s = carS;
+      vehicle._lat = hit.targetLat;
+      vehicle._onRoad = Math.abs(hit.targetLat) <= road.widthAt(hit.targetS) + 0.4;
+      if (bumpCooldown <= 0) {
+        bumpCooldown = 0.5;
+        pendingBump = hit;
+        lastBump = hit;
+        bumps += 1;
+      }
+    }
+  }
+
   const travelled = Math.abs(vehicle.speed) * dt;
   odometerM += travelled;
   profile.totalDistanceM += travelled;
@@ -672,6 +727,21 @@ function frame() {
   }
   if (passChipTimer > 0) passChipTimer -= dt;
 
+  // Traffic contact feedback: one dull thud, a camera jolt scaled by
+  // impact, and a brief chip naming the relative speed (collision.js).
+  if (pendingBump && started && !paused) {
+    const ev = pendingBump;
+    audio.bump?.(ev.strength);
+    rig.addTrauma?.(0.18 + 0.5 * ev.strength);
+    const relDisplay = ev.relSpeedMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+    bumpChipText = relDisplay >= 1
+      ? `BUMP · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
+      : 'BUMP';
+    bumpChipTimer = 1.4;
+  }
+  pendingBump = null;
+  if (bumpChipTimer > 0) bumpChipTimer -= dt;
+
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
@@ -724,6 +794,7 @@ function frame() {
   ui.setOvertake?.(started && !paused && overtakingForHud);
   ui.setHorn?.(honking);
   ui.setPass?.(started && !paused && passChipTimer > 0 ? passChipText : null);
+  ui.setBump?.(started && !paused && bumpChipTimer > 0 ? bumpChipText : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -754,6 +825,7 @@ function frame() {
         honking,
         hornedAgents: (traffic?.getAgents?.() || []).filter((a) => a.horned).length,
         passes: passTracker.passes, lastPass,
+        bumps, lastBump,
       }),
       renderer, scene, camera, vehicle, road, traffic,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),

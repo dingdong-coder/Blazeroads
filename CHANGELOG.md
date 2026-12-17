@@ -2,6 +2,19 @@
 
 ## Latest Changes
 
+- **Solid traffic**: traffic cars are no longer ghostly — running into
+  one now resolves gently in road space instead of passing straight
+  through it, easing the player out to just touching and capping the
+  speed at the leader's pace for a rear-end bump, bleeding it hard for
+  a head-on meeting, or shoving sideways out of a side scrape, with a
+  synthesised thud, a camera jolt scaled by the impact and a brief
+  `BUMP · km/h` HUD chip, while normal lane-keeping, following gaps and
+  clean overtakes never trigger it. Pure resolution logic lives in
+  `src/vehicle/collision.js` (`resolveTrafficCollision`) with unit
+  tests, the thud is enveloped on its own lowpassed channel in
+  `src/audio.js`, and a motorbike still fits through gaps a coupe would
+  scrape. The drive stays zen throughout: no spin-outs, no failing, and
+  `R` still puts the car back on the road.
 - **Horn**: holding `N` (gamepad Back, or the touch Horn button) now sounds
   a synthesised two-tone horn — shown by a `HORN` HUD chip — and the
   traffic ahead actually reacts to it: the nearest same-direction car in

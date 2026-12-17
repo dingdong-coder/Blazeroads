@@ -68,6 +68,12 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   lane at a sensible gap (brake lights flare as they slow), forming
   natural platoons to draft behind instead of driving through each
   other at a fixed speed.
+- **Solid traffic** — traffic cars are finally as solid as they look:
+  clip one and the car eases out to just touching instead of ghosting
+  through — matched to the leader's pace in a rear-end bump, slowed
+  hard in a head-on meeting, shoved sideways in a side scrape — with a
+  dull thud, a camera jolt and a `BUMP` chip. Still no crashes or
+  failing, just a road that pushes back.
 - **Horn** — hold `N` for a synthesised two-tone horn and watch the road
   react: the car ahead in your lane pulls away so you can pass, and
   oncoming cars hug the edge as they go by.
