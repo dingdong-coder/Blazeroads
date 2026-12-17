@@ -77,6 +77,10 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 - **Horn** — hold `N` for a synthesised two-tone horn and watch the road
   react: the car ahead in your lane pulls away so you can pass, and
   oncoming cars hug the edge as they go by.
+- **Wheel spray** — the tyres throw up the surface they're on: dust
+  off-road, a rooster tail through water, wet-road mist in the rain,
+  winter slush, and burnout/slide smoke on dry tarmac, thicker with
+  speed and wheelspin.
 - **Sound** — fully synthesised engine (with a fake gearbox), wind and tyre
   noise that changes with surface. No audio files.
 - **Real physics** — a per-wheel model: each wheel carries its own load

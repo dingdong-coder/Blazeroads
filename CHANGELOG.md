@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Wheel spray**: the tyres now visibly throw up whatever surface they
+  are on — tan dust when driving off-road, a bright rooster tail when
+  ploughing through a lake, fine mist off the rear wheels on a wet road
+  in the rain, kicked-up slush in winter, and burnout or slide smoke on
+  dry tarmac when the driven wheels spin or the car slides — with the
+  plume growing with speed and harder still under wheelspin, so the
+  surface you are driving on is finally something you can see as well
+  as hear and feel. The decision is pure and unit-tested in
+  `src/vehicle/spray.js` (`computeSpray`), the pooled particles render
+  in `src/vehicle/wheelSpray.js`, and clean dry-road cruising stays
+  plume-free.
 - **Solid traffic**: traffic cars are no longer ghostly — running into
   one now resolves gently in road space instead of passing straight
   through it, easing the player out to just touching and capping the

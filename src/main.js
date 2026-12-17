@@ -11,6 +11,7 @@ import { createModelCar } from './vehicle/modelCar.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createBike, createCoach } from './vehicle/vehicles.js';
 import { createTraffic } from './vehicle/traffic.js';
+import { createWheelSpray } from './vehicle/wheelSpray.js';
 import { computeAutodrive } from './vehicle/autodrive.js';
 import { computeDraft } from './vehicle/drafting.js';
 import { createPassTracker } from './vehicle/passing.js';
@@ -160,6 +161,9 @@ function createCarMesh() {
 let car = createCarMesh();
 car.group.rotation.order = 'YXZ';
 scene.add(car.group);
+// Wheel spray/dust/smoke view (wheelSpray.js over the pure spray.js
+// decision): particles are world-space, so plumes trail behind the car.
+const spray = createWheelSpray(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -277,6 +281,7 @@ function resetCarToRoad(s, keepSpeed) {
   carS = s;
   vehicle.s = s;
   draftStrength = 0;
+  spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
   passTracker.reset();
@@ -746,6 +751,18 @@ function frame() {
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
 
+  // Wheel spray: dust off-road, a rooster tail in water, wet-road mist,
+  // winter slush, or burnout/slide smoke on dry tarmac (spray.js decides).
+  spray.update?.(dt, vehicle, {
+    vehicle: settings.vehicle,
+    onRoad: vehicle._onRoad,
+    inWater: vehicle._inWater,
+    precipitation: environment.getSurface?.().precipitation || 'none',
+    season: settings.season,
+    handbrake: Boolean(input.getState().handbrake),
+    enabled: started && !paused,
+  });
+
   // environment + camera
   environment.update?.(dt, { x: vehicle.x, z: vehicle.z, y: vehicle.y });
   const speedFrac = clamp(Math.abs(vehicle.speed) / TOP_SPEED, 0, 1.4);
@@ -826,6 +843,7 @@ function frame() {
         hornedAgents: (traffic?.getAgents?.() || []).filter((a) => a.horned).length,
         passes: passTracker.passes, lastPass,
         bumps, lastBump,
+        spray: spray.getState?.() || null,
       }),
       renderer, scene, camera, vehicle, road, traffic,
       setTimeOfDay: (t) => onSetting('timeOfDay', t),
