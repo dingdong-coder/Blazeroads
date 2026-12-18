@@ -6,6 +6,7 @@ import { createTerrain } from './world/terrain.js';
 import { createProps } from './world/props.js';
 import { createRoadMesh } from './world/roadMesh.js';
 import { reflectorGlow as computeReflectorGlow } from './world/reflectors.js';
+import { trafficGlow as computeTrafficGlow } from './vehicle/trafficLights.js';
 import { createEnvironment } from './world/environment.js';
 import { createVehicleState, stepVehicle, TOP_SPEED, BOOST_SPEED, VEHICLE_SPECS, DEFAULT_TUNING, wheelLayout } from './vehicle/dynamics.js';
 import { createModelCar } from './vehicle/modelCar.js';
@@ -219,6 +220,9 @@ let lastRumble = null;
 // Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
 // pushed into the road mesh each frame (guarded writes inside).
 let reflectorGlowLevel = 0;
+// Traffic lamp/beam level (trafficLights.js): how lit traffic cars look
+// in this scene, pushed into traffic.update() each frame.
+let trafficGlowLevel = 0;
 const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
 // Traffic-following state: bumper gap (m) while autodrive/autospeed is
 // being capped by a leader ahead, else null (drives the FOLLOWING chip).
@@ -778,10 +782,13 @@ function frame() {
   // the edge (trafficFollow.js applyHornReaction). Silenced on pause.
   honking = Boolean(started && !paused && input.getState().horn);
   audio.setHorn?.(honking);
+  trafficGlowLevel = computeTrafficGlow({
+    timeOfDay: settings.timeOfDay, weather: settings.weather,
+  });
   traffic?.update(dt, carS, honking ? {
     s: carS, lat: vehicle._lat || 0,
     length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
-  } : null);
+  } : null, trafficGlowLevel);
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
@@ -932,6 +939,8 @@ function frame() {
         propHits, lastPropHit,
         rumble: rumbleStrength, lastRumble,
         reflectorGlow: reflectorGlowLevel,
+        trafficGlow: trafficGlowLevel,
+        trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),
         spray: spray.getState?.() || null,
       }),
       renderer, scene, camera, vehicle, road, traffic,

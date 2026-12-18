@@ -8,6 +8,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createRNG } from '../world/rng.js';
 import { stepTrafficAgents, clearRespawnS, applyHornReaction, hornEdgeOffsetM } from './trafficFollow.js';
+import { beamOpacity, lampGlow } from './trafficLights.js';
+
+// Fake headlight beam length (m). The cone is additive and unlit, so it
+// costs no real lights; trafficLights.js decides how visible it is.
+const BEAM_LENGTH_M = 20;
+const BEAM_MAX_OPACITY = 0.16;
 
 const PAINTS = [0x446688, 0xc0c4c8, 0x70788089 & 0xffffff, 0x8a3324, 0x2e5e4e, 0xd8d3c3, 0x365f8a, 0x7a6a3a];
 
@@ -49,7 +55,22 @@ function makeTrafficCar(rng) {
     t.position.set(sx, 0.72, len / 2 + 0.02);
     group.add(h, t);
   }
-  return { group, wheels, length: len, tailMat };
+  // Headlight beam cone: narrow at the lamps, opening forward (-z, the
+  // modelled facing). CylinderGeometry's +Y end carries the first radius
+  // (narrow), and rotateX(+π/2) swings +Y to +Z — toward the car — so
+  // the narrow end sits at the lamps and the wide end opens ahead.
+  const beamGeo = new THREE.CylinderGeometry(0.14, 1.3, BEAM_LENGTH_M, 18, 1, true);
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf9e, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.set(0, 0.72, -len / 2 - BEAM_LENGTH_M / 2);
+  beam.renderOrder = 5;
+  beam.visible = false;
+  group.add(beam);
+  return { group, wheels, length: len, tailMat, headMat, beam, beamMat };
 }
 
 export function createTraffic({ road, seed, count = 9 }) {
@@ -57,7 +78,7 @@ export function createTraffic({ road, seed, count = 9 }) {
   const rng = createRNG(seed).fork('traffic');
   const agents = [];
   for (let i = 0; i < count; i++) {
-    const { group: carGroup, wheels, length, tailMat } = makeTrafficCar(rng);
+    const { group: carGroup, wheels, length, tailMat, headMat, beam, beamMat } = makeTrafficCar(rng);
     group.add(carGroup);
     const oncoming = i % 3 === 2; // every third car comes the other way
     const cruise = oncoming ? rng.range(17, 25) : rng.range(15, 23);
@@ -65,6 +86,10 @@ export function createTraffic({ road, seed, count = 9 }) {
       group: carGroup,
       wheels,
       tailMat,
+      headMat,
+      beam,
+      beamMat,
+      beamK: 0, // current beam strength (trafficLights.js), for debug/tests
       length,
       s: 250 + i * 140 + rng.range(0, 80),
       speed: cruise, // current speed (drops when following a slower leader)
@@ -78,7 +103,7 @@ export function createTraffic({ road, seed, count = 9 }) {
   }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
-  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false, horned: false }));
+  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false, horned: false, beam: 0 }));
   return {
     group,
     getAgents() {
@@ -86,10 +111,16 @@ export function createTraffic({ road, seed, count = 9 }) {
         const a = agents[i], s = snapshot[i];
         s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length; s.braking = !!a.braking;
         s.horned = (a.hornT || 0) > 0 || (a.edgeT || 0) > 0;
+        s.beam = a.beamK || 0;
       }
       return snapshot;
     },
-    update(dt, focusS, honk = null) {
+    // `lightGlow` is the scene lamp level 0..1 (trafficLights.js
+    // trafficGlow, computed by main from time/weather); a bare number or
+    // { glow } both work. Defaults to a lit scene so headless callers
+    // without a scene still get sensible lamps.
+    update(dt, focusS, honk = null, lightGlow = 0.8) {
+      const glow = typeof lightGlow === 'number' ? lightGlow : lightGlow?.glow;
       const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
       // A held horn startles the nearest car ahead (pull-away / edge hug).
       if (honk) applyHornReaction(agents, honk);
@@ -106,8 +137,21 @@ export function createTraffic({ road, seed, count = 9 }) {
           a.braking = false;
           a.hornT = 0; a.edgeT = 0;
         }
-        // Brake lights flare while following/closing, steady otherwise.
-        const tailLevel = a.braking ? 3.4 : 1.2;
+        // Lamp glow by scene + distance (trafficLights.js): oncoming
+        // lamps announce a car well beyond its beam cone, and fade to
+        // plain daylight fittings at noon. Brake lights flare while
+        // following/closing, steady otherwise, dimmed with the scene.
+        const oncoming = a.dir < 0;
+        const distM = Math.abs(a.s - focusS);
+        a.beamK = beamOpacity({ glow, distanceM: distM, oncoming });
+        if (a.beam && a.beamMat) {
+          a.beamMat.opacity = BEAM_MAX_OPACITY * a.beamK;
+          a.beam.visible = a.beamK > 0.02;
+        }
+        if (a.headMat) {
+          a.headMat.emissiveIntensity = 0.35 + 2.4 * lampGlow({ glow, distanceM: distM, oncoming });
+        }
+        const tailLevel = (a.braking ? 3.4 : 1.2) * (0.55 + 0.45 * Math.min(1, Math.max(0, glow || 0)));
         if (a.tailMat && a.tailMat.emissiveIntensity !== tailLevel) {
           a.tailMat.emissiveIntensity = tailLevel;
         }

@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Traffic light beams**: traffic cars now throw visible headlight beams
+  after dark instead of just glowing lamp boxes — an oncoming car's beam
+  and lamps carry for hundreds of metres so you can read its lane and
+  closing speed long before it reaches you, a same-direction car ahead
+  shows only shorter, dimmer spill from behind, and in clear daylight the
+  lamps settle back to quiet fittings instead of blazing at noon. The pure
+  scene-glow and distance-fade decision lives in
+  `src/vehicle/trafficLights.js` (`trafficGlow`, `beamOpacity`,
+  `lampGlow`) with unit tests, rendered as cheap additive cones in
+  `src/vehicle/traffic.js` so night traffic gains real presence without
+  adding nine more shadow-casting lights to the scene.
 - **Reflector studs**: rows of reflective road studs now trace both edge
   lines (red on the left, white on the right) with sparser amber studs
   down the centre, so the road's corridor stays readable for hundreds of

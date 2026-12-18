@@ -123,6 +123,14 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   player box vs obstacle circles in world space; eases the player out
 //   to just touching and bleeds speed by closing speed × per-kind factor.
 
+// ---- Traffic lights (src/vehicle/trafficLights.js, PURE) --------------------
+// trafficGlow({timeOfDay, weather}) → 0..1 scene lamp level (full after
+//   dark, faint at clear noon, murk lift under cloud).
+// beamOpacity({glow, distanceM, oncoming}) → 0..1 beam-cone strength:
+//   oncoming beams carry far, same-direction beams are shorter/dimmer spill.
+// lampGlow({glow, distanceM, oncoming}) → 0..1 lamp-lens glow, readable
+//   beyond the beam range. main passes trafficGlow() into traffic.update().
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

@@ -83,6 +83,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   glancing rock only scrubs) with a thud, a jolt and a `TREE`/`ROCK`/
   `HOUSE` chip. Fences stay pass-through, so cutting across a field
   through a fence gap is still yours to do.
+- **Traffic light beams** — after dark every traffic car finally throws a
+  visible beam down the road: oncoming beams carry for hundreds of metres
+  (their lamps announce them round a bend before the cone arrives), a car
+  ahead shows only shorter, dimmer spill from behind, and at clear midday
+  the lamps settle back to plain daylight fittings. The pure glow/fade
+  decision (`trafficGlow`, `beamOpacity`, `lampGlow`) lives in
+  `src/vehicle/trafficLights.js` with unit tests, rendered as cheap
+  additive cones in `src/vehicle/traffic.js` — no extra real lights.
 - **Reflector studs** — red (left), white (right) and amber (centre)
   road studs trace the corridor after dark, at sunset and in murk, so
   bends stay readable far beyond the headlight pool; by day they are
