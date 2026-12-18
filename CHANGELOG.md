@@ -2,6 +2,16 @@
 
 ## Latest Changes
 
+- **Shoulder rumble**: drifting wide now drops the outer tyres onto a
+  milled red rumble strip painted just outside the edge lines, so the
+  car buzzes through its tyres with a synthesised low rumble, a light
+  camera shake and a touch of extra drag and lost grip while exactly
+  one side rides the gravel shoulder — the warning arrives before the
+  car is fully off-road, and the buzz fades away again once the whole
+  car has left the strip. The pure decision lives in
+  `src/vehicle/rumble.js` (`computeRumble`) with unit tests, scaled by
+  speed and by how far the tyre has crossed the line, meeting the wide
+  coach before the narrow bike just as their tyres do.
 - **Solid roadside props**: trees, boulders and houses are no longer
   ghostly — driving off-road into a trunk, a rock or a house wall now
   eases the car out to just touching and bleeds speed in proportion to

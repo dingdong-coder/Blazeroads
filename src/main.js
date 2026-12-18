@@ -17,6 +17,7 @@ import { computeDraft } from './vehicle/drafting.js';
 import { createPassTracker } from './vehicle/passing.js';
 import { resolveTrafficCollision } from './vehicle/collision.js';
 import { resolvePropCollision } from './vehicle/propCollision.js';
+import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -210,6 +211,10 @@ let carS = 0;
 let odometerM = 0;
 // Slipstream state: smoothed draft strength feeding dynamics + HUD + audio.
 let draftStrength = 0;
+// Shoulder rumble: smoothed strip strength (rumble.js) feeding the
+// dynamics grip/drag, the rumble audio channel and a light camera buzz.
+let rumbleStrength = 0;
+let lastRumble = null;
 const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
 // Traffic-following state: bumper gap (m) while autodrive/autospeed is
 // being capped by a leader ahead, else null (drives the FOLLOWING chip).
@@ -286,6 +291,8 @@ function resetCarToRoad(s, keepSpeed) {
   carS = s;
   vehicle.s = s;
   draftStrength = 0;
+  rumbleStrength = 0; // a teleport must not keep buzzing on fresh tarmac
+  lastRumble = null;
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -610,9 +617,21 @@ function simStep(dt) {
     draftScratch,
   );
   draftStrength += (draftScratch.strength - draftStrength) * (1 - Math.exp(-3 * dt));
+  // Shoulder rumble: one side on the gravel strip buzzes (fast attack so
+  // crossing the edge line is felt at once, quick release back on tarmac).
+  lastRumble = computeRumble({
+    lat: g.near.lat,
+    halfWidth: g.halfW,
+    speed: vehicle.speed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+  });
+  rumbleStrength += ((lastRumble ? lastRumble.strength : 0) - rumbleStrength)
+    * (1 - Math.exp(-16 * dt));
+  if (rumbleStrength < 0.005) rumbleStrength = 0;
   const surface = {
-    grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1),
-    drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0),
+    grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
+      * (1 - RUMBLE_GRIP_CUT * rumbleStrength),
+    drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength,
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -824,6 +843,10 @@ function frame() {
     steer: vehicle.steer || 0,
   });
   if (!vehicle._onRoad && Math.abs(vehicle.speed) > 6) rig.addTrauma?.(dt * 0.12);
+  // Shoulder strip: a light high-frequency buzz under the car (the
+  // off-road line above stays the stronger, slower shake past the verge).
+  if (started && !paused && rumbleStrength > 0.02) rig.addTrauma?.(dt * 0.55 * rumbleStrength);
+  audio.setRumble?.(started && !paused ? rumbleStrength : 0);
 
   // audio
   if (started) {
@@ -896,6 +919,7 @@ function frame() {
         passes: passTracker.passes, lastPass,
         bumps, lastBump,
         propHits, lastPropHit,
+        rumble: rumbleStrength, lastRumble,
         spray: spray.getState?.() || null,
       }),
       renderer, scene, camera, vehicle, road, traffic,

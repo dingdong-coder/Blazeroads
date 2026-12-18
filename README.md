@@ -83,6 +83,11 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   glancing rock only scrubs) with a thud, a jolt and a `TREE`/`ROCK`/
   `HOUSE` chip. Fences stay pass-through, so cutting across a field
   through a fence gap is still yours to do.
+- **Shoulder rumble** — drift wide and the outer tyres drop onto the
+  milled red strip just outside the edge line: a low buzz through the
+  tyres, a light camera shake and a touch of extra drag tell you you've
+  left the tarmac before you're fully off-road, and it fades out again
+  once the whole car is on the gravel.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

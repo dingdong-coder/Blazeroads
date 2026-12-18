@@ -32,6 +32,10 @@ export function createAudio() {
   let hornGain = null;
   let bumpSrc = null;
   let bumpGain = null;
+  let rumbleSrc = null;
+  let rumbleGain = null;
+  let lastRumbleGain = 0;
+  let rumbleStrength = 0;
   let hornOn = false;
   let lastHornGain = 0;
 
@@ -110,6 +114,17 @@ export function createAudio() {
     if (Math.abs(tTyre - lastTyreGain) > 0.003) {
       tyreGain.gain.setTargetAtTime(tTyre, now, 0.045);
       lastTyreGain = tTyre;
+    }
+    applyRumble();
+  }
+
+  // Shoulder rumble rides the tyre volume: it is tyre noise, sharpened.
+  function applyRumble() {
+    if (!ctx || !rumbleGain) return;
+    const target = muted ? 0 : 0.55 * clamp01(rumbleStrength) * vols.tyre;
+    if (Math.abs(target - lastRumbleGain) > 0.002) {
+      rumbleGain.gain.setTargetAtTime(target, ctx.currentTime, 0.035);
+      lastRumbleGain = target;
     }
   }
 
@@ -296,6 +311,25 @@ export function createAudio() {
       bumpGain.connect(master);
       bumpSrc.start();
 
+      // Shoulder rumble: noise through a low bandpass (≈120 Hz), silent
+      // until setRumble() raises it while one side rides the gravel
+      // shoulder strip (rumble.js). Gain follows the tyre volume.
+      rumbleSrc = ctx.createBufferSource();
+      rumbleSrc.buffer = noiseBuffer;
+      rumbleSrc.loop = true;
+      rumbleSrc.playbackRate.value = 0.6;
+      const rumbleFilter = ctx.createBiquadFilter();
+      rumbleFilter.type = 'bandpass';
+      rumbleFilter.frequency.value = 120;
+      rumbleFilter.Q.value = 1.1;
+      rumbleGain = ctx.createGain();
+      rumbleGain.gain.value = 0;
+      lastRumbleGain = 0;
+      rumbleSrc.connect(rumbleFilter);
+      rumbleFilter.connect(rumbleGain);
+      rumbleGain.connect(master);
+      rumbleSrc.start();
+
       return true;
     } catch (e) {
       ctx = null;
@@ -305,6 +339,7 @@ export function createAudio() {
       passSrc = passFilter = passGain = null;
       hornOscA = hornOscB = hornGain = null;
       bumpSrc = bumpGain = null;
+      rumbleSrc = rumbleGain = null;
       return false;
     }
   }
@@ -449,6 +484,16 @@ export function createAudio() {
     } catch (e) { /* param scheduling unavailable headless */ }
   }
 
+  // Shoulder-rumble level 0..1 while a wheel band rides the gravel
+  // shoulder (rumble.js); 0 puts the strip back on silent asphalt.
+  // Idempotent per frame and safe before unlock(): the strength is
+  // remembered and re-applied when the graph is built or volumes move.
+  function setRumble(strength) {
+    if (disposed) return;
+    rumbleStrength = clamp01(strength);
+    applyRumble();
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -479,6 +524,7 @@ export function createAudio() {
       try { if (hornOscA) hornOscA.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
       try { if (bumpSrc) bumpSrc.stop(); } catch (e) { /* already stopped */ }
+      try { if (rumbleSrc) rumbleSrc.stop(); } catch (e) { /* already stopped */ }
       try {
         const p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -489,7 +535,8 @@ export function createAudio() {
     passSrc = passFilter = passGain = null;
     hornOscA = hornOscB = hornGain = null;
     bumpSrc = bumpGain = null;
+    rumbleSrc = rumbleGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, dispose };
 }

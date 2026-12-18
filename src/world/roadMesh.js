@@ -25,6 +25,13 @@ function fallbackRoadTexture() {
     g.fillStyle = `rgb(${v | 0},${(v + 3) | 0},${(v + 7) | 0})`;
     g.fillRect(Math.random() * 256, Math.random() * 256, 1.6, 1.6);
   }
+  // Milled shoulder rumble strips just inside the edge lines (the strip
+  // the tyres buzz on — see vehicle/rumble.js).
+  g.fillStyle = 'rgba(150,62,52,0.65)';
+  g.fillRect(0, 0, 10, 256);
+  g.fillRect(246, 0, 10, 256);
+  g.fillStyle = 'rgba(40,36,34,0.5)';
+  for (let y = 0; y < 256; y += 18) { g.fillRect(0, y, 10, 5); g.fillRect(246, y, 10, 5); }
   g.fillStyle = 'rgba(232,232,226,0.85)';
   g.fillRect(10, 0, 5, 256);
   g.fillRect(241, 0, 5, 256);
@@ -59,6 +66,17 @@ function compositeRoadTexture(img) {
   g.fillStyle = 'rgba(238,238,232,0.88)';
   g.fillRect(30, 0, 11, S);
   g.fillRect(S - 41, 0, 11, S);
+  // Milled shoulder rumble strips just outside the edge lines: muted red
+  // bands cut with dark transverse grooves (the gravel-shoulder strip
+  // the tyres buzz on — see vehicle/rumble.js).
+  g.fillStyle = 'rgba(158,64,54,0.5)';
+  g.fillRect(2, 0, 26, S);
+  g.fillRect(S - 28, 0, 26, S);
+  g.fillStyle = 'rgba(38,34,32,0.45)';
+  for (let y = 0; y < S; y += 44) {
+    g.fillRect(2, y, 26, 10);
+    g.fillRect(S - 28, y, 26, 10);
+  }
   g.fillRect(S / 2 - 10, 70, 20, 420);
   // wear: knock speckles out of the paint
   g.globalCompositeOperation = 'destination-out';
