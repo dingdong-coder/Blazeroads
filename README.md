@@ -83,6 +83,10 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   glancing rock only scrubs) with a thud, a jolt and a `TREE`/`ROCK`/
   `HOUSE` chip. Fences stay pass-through, so cutting across a field
   through a fence gap is still yours to do.
+- **Reflector studs** — red (left), white (right) and amber (centre)
+  road studs trace the corridor after dark, at sunset and in murk, so
+  bends stay readable far beyond the headlight pool; by day they are
+  just pale fittings in the asphalt.
 - **Shoulder rumble** — drift wide and the outer tyres drop onto the
   milled red strip just outside the edge line: a low buzz through the
   tyres, a light camera shake and a touch of extra drag tell you you've

@@ -5,6 +5,7 @@ import { createRoad } from './world/road.js';
 import { createTerrain } from './world/terrain.js';
 import { createProps } from './world/props.js';
 import { createRoadMesh } from './world/roadMesh.js';
+import { reflectorGlow as computeReflectorGlow } from './world/reflectors.js';
 import { createEnvironment } from './world/environment.js';
 import { createVehicleState, stepVehicle, TOP_SPEED, BOOST_SPEED, VEHICLE_SPECS, DEFAULT_TUNING, wheelLayout } from './vehicle/dynamics.js';
 import { createModelCar } from './vehicle/modelCar.js';
@@ -215,6 +216,9 @@ let draftStrength = 0;
 // dynamics grip/drag, the rumble audio channel and a light camera buzz.
 let rumbleStrength = 0;
 let lastRumble = null;
+// Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
+// pushed into the road mesh each frame (guarded writes inside).
+let reflectorGlowLevel = 0;
 const draftScratch = { strength: 0, gapM: Infinity, lateralM: Infinity };
 // Traffic-following state: bumper gap (m) while autodrive/autospeed is
 // being capped by a leader ahead, else null (drives the FOLLOWING chip).
@@ -859,6 +863,13 @@ function frame() {
     });
   }
 
+  // Reflector studs: bright rows tracing the corridor after dark, pale
+  // fittings by day (reflectors.js decides from scene + headlights).
+  reflectorGlowLevel = computeReflectorGlow({
+    timeOfDay: settings.timeOfDay, weather: settings.weather, headlightsOn,
+  });
+  roadMesh?.setReflectorGlow?.(reflectorGlowLevel);
+
   // HDRI ambience by time/weather + drifting water normals
   const envBase = { sunrise: 0.5, midday: 0.95, sunset: 0.38, night: 0.07 }[settings.timeOfDay] ?? 0.9;
   scene.environmentIntensity = envBase * (settings.weather === 'cloudy' ? 0.55 : 1);
@@ -920,6 +931,7 @@ function frame() {
         bumps, lastBump,
         propHits, lastPropHit,
         rumble: rumbleStrength, lastRumble,
+        reflectorGlow: reflectorGlowLevel,
         spray: spray.getState?.() || null,
       }),
       renderer, scene, camera, vehicle, road, traffic,

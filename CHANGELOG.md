@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Reflector studs**: rows of reflective road studs now trace both edge
+  lines (red on the left, white on the right) with sparser amber studs
+  down the centre, so the road's corridor stays readable for hundreds of
+  metres at night, at sunset and under cloudy murk — and flares up in
+  your own headlights — instead of having to guess each bend from the
+  headlight pool alone, while in clear daylight they sit quietly as pale
+  fittings in the asphalt. The pure layout and glow decision lives in
+  `src/world/reflectors.js` (`reflectorLayout`, `reflectorGlow`) with
+  unit tests, on a fixed global grid so the studs never swim when the
+  visible road rebuilds, and the instanced rows render in
+  `src/world/roadMesh.js`.
 - **Shoulder rumble**: drifting wide now drops the outer tyres onto a
   milled red rumble strip painted just outside the edge lines, so the
   car buzzes through its tyres with a synthesised low rumble, a light

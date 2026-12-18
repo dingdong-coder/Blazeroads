@@ -4,6 +4,7 @@
 // photograph at load; until the photo arrives a procedural canvas texture
 // is shown. Normal + ARM (roughness/metalness) maps come straight through.
 import * as THREE from 'three';
+import { reflectorLayout } from './reflectors.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -215,6 +216,65 @@ export function createRoadMesh(road) {
     m.receiveShadow = true;
     group.add(m);
   }
+
+  // Reflector studs ("cat's eyes", reflectors.js): one InstancedMesh per
+  // row — red left, white right, amber centre — laid out by the same
+  // rebuild window as the strips. Unlit material so the row reads at
+  // night; setReflectorGlow scales brightness from faint daylight paint
+  // to a bright after-dark glint.
+  const STUD_GEO = new THREE.BoxGeometry(0.13, 0.03, 0.34);
+  const STUD_CAP = 256;
+  const studRows = [
+    { kind: 'left', color: new THREE.Color(0xd63a2e), mesh: null },
+    { kind: 'right', color: new THREE.Color(0xf2f0e6), mesh: null },
+    { kind: 'centre', color: new THREE.Color(0xf5a623), mesh: null },
+  ];
+  for (const row of studRows) {
+    const mat = new THREE.MeshBasicMaterial({ color: row.color.clone().multiplyScalar(0.4) });
+    row.mesh = new THREE.InstancedMesh(STUD_GEO, mat, STUD_CAP);
+    row.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    row.mesh.frustumCulled = false;
+    row.mesh.count = 0;
+    row.mesh.name = `reflectors-${row.kind}`;
+    group.add(row.mesh);
+  }
+  let glowLevel = -1; // last applied 0..1 (guarded writes below)
+  function setReflectorGlow(v) {
+    const g = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    if (Math.abs(g - glowLevel) < 0.02) return;
+    glowLevel = g;
+    const k = 0.35 + 2.1 * g;
+    for (const row of studRows) row.mesh.material.color.copy(row.color).multiplyScalar(k);
+  }
+
+  const _studM = new THREE.Matrix4();
+  const _studQ = new THREE.Quaternion();
+  const _studE = new THREE.Euler();
+  const _studP = new THREE.Vector3();
+  const _studS = new THREE.Vector3(1, 1, 1);
+  function layoutStuds(s0, s1) {
+    const counts = { left: 0, right: 0, centre: 0 };
+    for (const st of reflectorLayout(s0, s1, (s) => currentRoad.widthAt(s))) {
+      const row = studRows.find((r) => r.kind === st.kind);
+      if (!row || counts[st.kind] >= STUD_CAP) continue;
+      const smp = currentRoad.sampleAt(st.s);
+      _studP.set(
+        smp.x + smp.rightX * st.lat,
+        smp.y + 0.09,
+        smp.z + smp.rightZ * st.lat,
+      );
+      // Local -z is forward: yaw by heading, pitch the nose up the slope.
+      _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+      _studQ.setFromEuler(_studE);
+      _studM.compose(_studP, _studQ, _studS);
+      row.mesh.setMatrixAt(counts[st.kind]++, _studM);
+    }
+    for (const row of studRows) {
+      row.mesh.count = counts[row.kind];
+      row.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   let currentRoad = road;
   let lastS = Number.NEGATIVE_INFINITY;
 
@@ -225,10 +285,12 @@ export function createRoadMesh(road) {
     shoulderMesh.geometry = buildStripGeometry(currentRoad, s0, s1, 1.5, 0.035, 1.6);
     old1.dispose();
     old2.dispose();
+    layoutStuds(s0, s1);
   }
 
   return {
     group,
+    setReflectorGlow,
     update(focusS) {
       if (focusS - lastS > 25 || focusS < lastS - 25 || !Number.isFinite(lastS)) {
         lastS = focusS;
@@ -245,6 +307,11 @@ export function createRoadMesh(road) {
       asphaltMat.map?.dispose();
       asphaltMat.dispose();
       shoulderMat.dispose();
+      for (const row of studRows) {
+        row.mesh.material.dispose();
+        group.remove(row.mesh);
+      }
+      STUD_GEO.dispose();
       group.remove(roadMesh, shoulderMesh);
     },
   };
