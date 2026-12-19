@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Natural soundscape**: the world outside the car is now audible —
+  a dawn chorus at sunrise thinning to sparse daytime birdsong and
+  near-silence in winter, crickets after dark, rain pattering on the
+  roof in wet weather, and soft mineral chimes carried on the wind
+  offworld where nothing sings, with every voice fading as speed
+  raises the wind and road noise so slowing down is rewarded with
+  the place you have stopped in. The pure scene decision lives in
+  `src/world/ambience.js` (`computeAmbience`) with unit tests, fed
+  each frame in `src/main.js` and rendered as synthesised cricket
+  and rain beds plus sparsely scheduled bird phrases and chimes in
+  `src/audio.js`, with no audio files added.
 - **Journey milestones**: the drive now keeps a gentle tally of how far
   it has come — every kilometre driven chimes softly and shows a brief
   `N KM DRIVEN` HUD chip, and every fifth kilometre names the seeded

@@ -105,6 +105,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   a coupe least), louder in winter and offworld, quieter on clear days,
   with buffeting wind noise, a light shake and a `GUST` chip naming the
   push — steer into it, or let Autodrive do the holding.
+- **Natural soundscape** — the world outside the car is audible: a
+  dawn chorus at sunrise, sparse birdsong by day thinning to winter
+  quiet, crickets after dark, rain pattering on the roof, and soft
+  mineral chimes offworld, all fading as speed raises the wind noise
+  so slowing down rewards you with the place you stopped in. The
+  pure decision (`computeAmbience`) lives in `src/world/ambience.js`
+  with unit tests and is synthesised live in `src/audio.js`.
 - **Journey milestones** — every kilometre driven chimes softly with a
   brief `N KM DRIVEN` chip, and every fifth kilometre names the seeded
   place you have reached (`ELDERWICK · 5 KM`; offworld stretches get

@@ -23,6 +23,7 @@ import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js
 import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { createJourneyTracker } from './world/journey.js';
+import { computeAmbience } from './world/ambience.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -238,6 +239,9 @@ const journeyTracker = createJourneyTracker(seed);
 let journeyChipTimer = 0;
 let journeyChipText = null;
 let lastJourney = null;
+// Natural soundscape (ambience.js): birds/crickets/rain/chime levels
+// for the scene the car is in, fed to audio.setAmbience each frame.
+let lastAmbience = null;
 // Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
 // pushed into the road mesh each frame (guarded writes inside).
 let reflectorGlowLevel = 0;
@@ -941,6 +945,17 @@ function frame() {
     });
   }
 
+  // Natural soundscape: birdsong by day, crickets after dark, rain on
+  // the roof in wet weather, mineral chimes offworld — masked by speed
+  // (ambience.js decides). Silent before the drive starts / while paused.
+  lastAmbience = computeAmbience({
+    timeOfDay: settings.timeOfDay, season: settings.season,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation || 'none',
+    speedMps: Math.abs(vehicle.speed),
+  });
+  audio.setAmbience?.(started && !paused ? lastAmbience : null);
+
   // Reflector studs: bright rows tracing the corridor after dark, pale
   // fittings by day (reflectors.js decides from scene + headlights).
   reflectorGlowLevel = computeReflectorGlow({
@@ -1025,6 +1040,7 @@ function frame() {
         rumble: rumbleStrength, lastRumble,
         gust: lastGust, gusting: Boolean(lastGust?.gusting),
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
+        ambience: lastAmbience,
         journey: lastJourney,
         journeyMilestones: journeyTracker.milestones,
         journeyPlaces: journeyTracker.places,

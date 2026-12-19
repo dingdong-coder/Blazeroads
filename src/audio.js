@@ -36,6 +36,20 @@ export function createAudio() {
   let rumbleGain = null;
   let lastRumbleGain = 0;
   let rumbleStrength = 0;
+  // Natural soundscape (ambience.js): persistent cricket/rain beds plus
+  // sparsely scheduled one-shot bird phrases and offworld chimes.
+  let cricketOsc = null;
+  let cricketLfo = null;
+  let cricketGain = null;
+  let rainSrc = null;
+  let rainGain = null;
+  let ambienceGain = null;
+  let lastCricketGain = -1;
+  let lastRainGain = -1;
+  let lastAmbienceBus = -1;
+  let ambBirdLevel = 0;
+  let ambChimeLevel = 0;
+  let nextAmbientNoteAt = 0;
   let hornOn = false;
   let lastHornGain = 0;
 
@@ -122,6 +136,16 @@ export function createAudio() {
       lastTyreGain = tTyre;
     }
     applyRumble();
+    // The soundscape rides half the wind volume (it is outside-the-car
+    // sound), floored so a silent wind slider never mutes the world
+    // entirely — the master volume still governs audibility.
+    if (ambienceGain) {
+      const bus = 0.5 + 0.5 * vols.wind;
+      if (Math.abs(bus - lastAmbienceBus) > 0.003) {
+        ambienceGain.gain.setTargetAtTime(bus, now, 0.05);
+        lastAmbienceBus = bus;
+      }
+    }
   }
 
   // Shoulder rumble rides the tyre volume: it is tyre noise, sharpened.
@@ -336,6 +360,52 @@ export function createAudio() {
       rumbleGain.connect(master);
       rumbleSrc.start();
 
+      // Natural soundscape (ambience.js levels arrive per frame via
+      // setAmbience): a shared ambienceGain bus (scaled by the wind
+      // volume — it is outside-the-car sound) feeds two persistent
+      // beds — crickets (a ~4.4 kHz sine pulsing at ~13 Hz) and rain
+      // patter (noise through a bright bandpass) — while birdsong and
+      // offworld chimes are scheduled one-shots into the same bus.
+      ambienceGain = ctx.createGain();
+      ambienceGain.gain.value = 0.5 + 0.5 * vols.wind;
+      lastAmbienceBus = ambienceGain.gain.value;
+      ambienceGain.connect(master);
+
+      cricketOsc = ctx.createOscillator();
+      cricketOsc.type = 'sine';
+      cricketOsc.frequency.value = 4400;
+      const cricketAM = ctx.createGain();
+      cricketAM.gain.value = 0.5;
+      cricketLfo = ctx.createOscillator();
+      cricketLfo.type = 'sine';
+      cricketLfo.frequency.value = 13;
+      const cricketLfoGain = ctx.createGain();
+      cricketLfoGain.gain.value = 0.5;
+      cricketLfo.connect(cricketLfoGain);
+      cricketLfoGain.connect(cricketAM.gain);
+      cricketGain = ctx.createGain();
+      cricketGain.gain.value = 0;
+      cricketOsc.connect(cricketAM);
+      cricketAM.connect(cricketGain);
+      cricketGain.connect(ambienceGain);
+      cricketOsc.start();
+      cricketLfo.start();
+
+      rainSrc = ctx.createBufferSource();
+      rainSrc.buffer = noiseBuffer;
+      rainSrc.loop = true;
+      rainSrc.playbackRate.value = 0.9;
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'bandpass';
+      rainFilter.frequency.value = 3500;
+      rainFilter.Q.value = 0.4;
+      rainGain = ctx.createGain();
+      rainGain.gain.value = 0;
+      rainSrc.connect(rainFilter);
+      rainFilter.connect(rainGain);
+      rainGain.connect(ambienceGain);
+      rainSrc.start();
+
       return true;
     } catch (e) {
       ctx = null;
@@ -346,6 +416,7 @@ export function createAudio() {
       hornOscA = hornOscB = hornGain = null;
       bumpSrc = bumpGain = null;
       rumbleSrc = rumbleGain = null;
+      cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
       return false;
     }
   }
@@ -544,6 +615,96 @@ export function createAudio() {
     } catch (e) { /* param scheduling unavailable headless */ }
   }
 
+  // One soft bird phrase: a few rising/falling sine chirps. Scheduled
+  // sparsely (see setAmbience) so it reads as a distant bird, not a loop.
+  function birdPhrase(now, level) {
+    const syllables = 2 + Math.floor(Math.random() * 3);
+    const base = 2400 + Math.random() * 900;
+    for (let i = 0; i < syllables; i++) {
+      const t0 = now + i * 0.14;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const f0 = base * (0.92 + Math.random() * 0.16);
+      osc.frequency.setValueAtTime(f0, t0);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.25, t0 + 0.05);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 0.95, t0 + 0.1);
+      const gain = ctx.createGain();
+      const peak = 0.045 * level;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+      osc.connect(gain);
+      gain.connect(ambienceGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.15);
+    }
+  }
+
+  // One soft offworld chime: a sine bell with an inharmonic partial,
+  // struck from a small pentatonic pool so successive chimes harmonise.
+  function windChime(now, level) {
+    const pool = [523.25, 587.33, 659.25, 783.99, 880];
+    const freq = pool[Math.floor(Math.random() * pool.length)];
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const partial = ctx.createOscillator();
+    partial.type = 'sine';
+    partial.frequency.value = freq * 2.76;
+    const gain = ctx.createGain();
+    const peak = 0.03 * level;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(peak * 0.3, now);
+    pGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    osc.connect(gain);
+    partial.connect(pGain);
+    pGain.connect(gain);
+    gain.connect(ambienceGain);
+    osc.start(now);
+    partial.start(now);
+    osc.stop(now + 1.9);
+    partial.stop(now + 0.6);
+  }
+
+  // Natural soundscape levels (ambience.js computeAmbience output, or
+  // null for silence). Called every frame by main; idempotent and safe
+  // before unlock() (levels are remembered, beds seed silent, and the
+  // first call after unlock re-applies). Cricket/rain beds are smooth
+  // gains; birdsong/chimes are one-shots scheduled at most one phrase
+  // every couple of seconds so the world never chatters over itself.
+  function setAmbience(levels) {
+    if (disposed) return;
+    const src = levels && typeof levels === 'object' ? levels : null;
+    ambBirdLevel = src ? clamp01(src.birdLevel) : 0;
+    ambChimeLevel = src ? clamp01(src.chimeLevel) : 0;
+    const cricket = src ? clamp01(src.cricketLevel) : 0;
+    const rain = src ? clamp01(src.rainLevel) : 0;
+    if (!ctx || !ambienceGain) return;
+    const now = ctx.currentTime;
+    const tCricket = 0.028 * cricket;
+    if (cricketGain && Math.abs(tCricket - lastCricketGain) > 0.001) {
+      cricketGain.gain.setTargetAtTime(tCricket, now, 0.4);
+      lastCricketGain = tCricket;
+    }
+    const tRain = 0.11 * rain;
+    if (rainGain && Math.abs(tRain - lastRainGain) > 0.001) {
+      rainGain.gain.setTargetAtTime(tRain, now, 0.3);
+      lastRainGain = tRain;
+    }
+    if (muted) return;
+    const scheduled = Math.max(ambBirdLevel, ambChimeLevel);
+    if (scheduled <= 0.05 || now < nextAmbientNoteAt) return;
+    try {
+      const louder = ambBirdLevel >= ambChimeLevel ? ambBirdLevel : ambChimeLevel;
+      if (ambBirdLevel >= ambChimeLevel) birdPhrase(now, louder);
+      else windChime(now, louder);
+    } catch (e) { /* param scheduling unavailable headless */ }
+    nextAmbientNoteAt = now + (1.6 + Math.random() * 3.2) / Math.max(0.25, scheduled);
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -575,6 +736,9 @@ export function createAudio() {
       try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
       try { if (bumpSrc) bumpSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (rumbleSrc) rumbleSrc.stop(); } catch (e) { /* already stopped */ }
+      try { if (cricketOsc) cricketOsc.stop(); } catch (e) { /* already stopped */ }
+      try { if (cricketLfo) cricketLfo.stop(); } catch (e) { /* already stopped */ }
+      try { if (rainSrc) rainSrc.stop(); } catch (e) { /* already stopped */ }
       try {
         const p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -586,7 +750,8 @@ export function createAudio() {
     hornOscA = hornOscB = hornGain = null;
     bumpSrc = bumpGain = null;
     rumbleSrc = rumbleGain = null;
+    cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, chime, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, chime, setAmbience, dispose };
 }
