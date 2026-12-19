@@ -5,6 +5,7 @@
 // is shown. Normal + ARM (roughness/metalness) maps come straight through.
 import * as THREE from 'three';
 import { reflectorLayout } from './reflectors.js';
+import { puddleLayout } from './puddles.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -275,6 +276,76 @@ export function createRoadMesh(road) {
     }
   }
 
+  // Standing water (puddles.js): reflective ellipse decals in the wheel
+  // tracks — dark pooling water in rain, pale slush in snow. One
+  // InstancedMesh per kind over the same rebuild window as the studs;
+  // the kind/seed come from the scene (setPuddleKind from main.js) and
+  // the road's own seed, so car physics and picture always agree.
+  const PUDDLE_GEO = new THREE.CircleGeometry(1, 20);
+  PUDDLE_GEO.rotateX(-Math.PI / 2); // lie flat: local x = across, z = along
+  const PUDDLE_CAP = 24;
+  const puddleRows = [
+    {
+      kind: 'water',
+      mesh: new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshStandardMaterial({
+        color: 0x24384a, roughness: 0.06, metalness: 0.0,
+        transparent: true, opacity: 0.82, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      }), PUDDLE_CAP),
+    },
+    {
+      kind: 'slush',
+      mesh: new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshStandardMaterial({
+        color: 0xdfe7ea, roughness: 0.55, metalness: 0.0,
+        transparent: true, opacity: 0.9, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      }), PUDDLE_CAP),
+    },
+  ];
+  for (const row of puddleRows) {
+    row.mesh.material.envMapIntensity = row.kind === 'water' ? 1.6 : 0.5;
+    row.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    row.mesh.frustumCulled = false;
+    row.mesh.renderOrder = 2;
+    row.mesh.count = 0;
+    row.mesh.name = `puddles-${row.kind}`;
+    group.add(row.mesh);
+  }
+  let puddleKindLevel = null;
+  function setPuddleKind(kind) {
+    const k = kind === 'water' || kind === 'slush' ? kind : null;
+    if (k === puddleKindLevel) return;
+    puddleKindLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new water
+  }
+
+  function layoutPuddles(s0, s1) {
+    const counts = { water: 0, slush: 0 };
+    if (puddleKindLevel) {
+      const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+      for (const p of puddleLayout(s0, s1, (s) => currentRoad.widthAt(s), seed, puddleKindLevel)) {
+        const row = puddleRows.find((r) => r.kind === p.kind);
+        if (!row || counts[p.kind] >= PUDDLE_CAP) continue;
+        const smp = currentRoad.sampleAt(p.sMid);
+        _studP.set(
+          smp.x + smp.rightX * p.lat,
+          smp.y + 0.1,
+          smp.z + smp.rightZ * p.lat,
+        );
+        _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+        _studQ.setFromEuler(_studE);
+        _studS.set(Math.max(0.3, p.latHalfM), 1, Math.max(1, p.lengthM / 2));
+        _studM.compose(_studP, _studQ, _studS);
+        _studS.set(1, 1, 1);
+        row.mesh.setMatrixAt(counts[p.kind]++, _studM);
+      }
+    }
+    for (const row of puddleRows) {
+      row.mesh.count = counts[row.kind];
+      row.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   let currentRoad = road;
   let lastS = Number.NEGATIVE_INFINITY;
 
@@ -286,11 +357,13 @@ export function createRoadMesh(road) {
     old1.dispose();
     old2.dispose();
     layoutStuds(s0, s1);
+    layoutPuddles(s0, s1);
   }
 
   return {
     group,
     setReflectorGlow,
+    setPuddleKind,
     update(focusS) {
       if (focusS - lastS > 25 || focusS < lastS - 25 || !Number.isFinite(lastS)) {
         lastS = focusS;
@@ -311,6 +384,11 @@ export function createRoadMesh(road) {
         row.mesh.material.dispose();
         group.remove(row.mesh);
       }
+      for (const row of puddleRows) {
+        row.mesh.material.dispose();
+        group.remove(row.mesh);
+      }
+      PUDDLE_GEO.dispose();
       STUD_GEO.dispose();
       group.remove(roadMesh, shoulderMesh);
     },

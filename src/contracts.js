@@ -137,6 +137,15 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   accelMps2, side, gusting}. main passes accelMps2 into dynamics via
 //   surface.crosswind (a real lateral force + small yaw in stepOnce).
 //
+// ---- Standing water (src/world/puddles.js, PURE) -----------------------------
+// puddleKind({precipitation, season}) → 'water' | 'slush' | null.
+// puddleLayout(s0, s1, halfWidthAt, seed, kind) → seeded per-bucket patches
+//   [{s0,s1,sMid,lat,latHalfM,lengthM,kind,depth}] in the wheel tracks; seed
+//   is road.seed (the hashed drive seed roadMesh paints from).
+// computePuddle({s, lat, halfWidth, speed, seed, kind}) → null off every
+//   patch, else {kind, strength, gripCut, dragAdd, depth, patch}; main
+//   folds gripCut/dragAdd into the dynamics surface on the road.
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

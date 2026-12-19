@@ -105,6 +105,11 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   a coupe least), louder in winter and offworld, quieter on clear days,
   with buffeting wind noise, a light shake and a `GUST` chip naming the
   push — steer into it, or let Autodrive do the holding.
+- **Standing water** — rain pools as dark reflective puddles in the
+  wheel tracks and snow grows pale slush patches, each seeded with the
+  drive: cross one and it sheds grip and drags (aquaplaning that bites
+  harder with speed), splashes off the tyres, and shows a
+  `PUDDLE · AQUAPLANING` chip, so wet roads have geography to aim for.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

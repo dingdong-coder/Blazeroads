@@ -115,6 +115,7 @@ export function createUI(callbacks) {
   const hornBadge = byId('horn-badge');
   const bumpBadge = byId('bump-badge');
   const gustBadge = byId('gust-badge');
+  const puddleBadge = byId('puddle-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -153,6 +154,7 @@ export function createUI(callbacks) {
     setHorn,
     setBump,
     setGust,
+    setPuddle,
     showStart,
     hideStart,
     showPause,
@@ -728,6 +730,24 @@ export function createUI(callbacks) {
       lastGustText = t;
     }
     gustBadge.hidden = false;
+  }
+
+  // Standing-water indicator: main shows it while the car is over a
+  // puddle or slush patch (puddles.js). Guarded writes, like setGust.
+  let lastPuddleText = null;
+  function setPuddle(text) {
+    if (!puddleBadge) return;
+    if (text == null || text === '') {
+      if (!puddleBadge.hidden) puddleBadge.hidden = true;
+      lastPuddleText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastPuddleText) {
+      puddleBadge.textContent = t;
+      lastPuddleText = t;
+    }
+    puddleBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

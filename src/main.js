@@ -21,6 +21,7 @@ import { resolveTrafficCollision } from './vehicle/collision.js';
 import { resolvePropCollision } from './vehicle/propCollision.js';
 import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js';
 import { computeWindGust } from './vehicle/windGust.js';
+import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -221,6 +222,10 @@ let lastRumble = null;
 // Crosswind gusts (windGust.js): the gust cell at the car's s, fed into
 // dynamics as a lateral force plus HUD/audio/camera feedback.
 let lastGust = null;
+// Standing water (puddles.js): the patch under the car, if any — sheds
+// grip (aquaplaning at speed) and drag through the dynamics surface,
+// and drives the spray/audio/HUD while the tyres are in it.
+let lastPuddle = null;
 // Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
 // pushed into the road mesh each frame (guarded writes inside).
 let reflectorGlowLevel = 0;
@@ -306,6 +311,7 @@ function resetCarToRoad(s, keepSpeed) {
   rumbleStrength = 0; // a teleport must not keep buzzing on fresh tarmac
   lastRumble = null;
   lastGust = null; // …nor keep shoving the car sideways after a reset
+  lastPuddle = null; // …nor keep aquaplaning after a reset
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -650,10 +656,21 @@ function simStep(dt) {
     location: settings.location, vehicle: settings.vehicle,
     seed, speed: vehicle.speed,
   });
+  // Standing water: a seeded puddle/slush patch in the wheel tracks at
+  // the car's (s, lat) sheds grip — harder the faster you hit water —
+  // and drags, so a patch is something to steer around or brace for.
+  lastPuddle = g.onRoad ? computePuddle({
+    s: g.near.s, lat: g.near.lat, halfWidth: g.halfW,
+    // road.seed (hashed in createRoad) — the same seed roadMesh paints from.
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    kind: computePuddleKind({ precipitation: envSurface.precipitation, season: settings.season }),
+  }) : null;
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
-      * (1 - RUMBLE_GRIP_CUT * rumbleStrength),
-    drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength,
+      * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1),
+    drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
+      + (lastPuddle ? lastPuddle.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -676,6 +693,7 @@ function simStep(dt) {
   vehicle._lat = g2.near.lat;
   vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
+  vehicle._puddleKind = lastPuddle ? lastPuddle.kind : null;
 
   // Solid traffic: if the player's box now overlaps a traffic car, ease
   // the car out to just touching and cap/bleed its speed (collision.js)
@@ -853,7 +871,7 @@ function frame() {
   spray.update?.(dt, vehicle, {
     vehicle: settings.vehicle,
     onRoad: vehicle._onRoad,
-    inWater: vehicle._inWater,
+    inWater: vehicle._inWater || vehicle._puddleKind === 'water',
     precipitation: environment.getSurface?.().precipitation || 'none',
     season: settings.season,
     handbrake: Boolean(input.getState().handbrake),
@@ -882,7 +900,10 @@ function frame() {
     audio.setEngine?.({
       speedFrac: clamp(Math.abs(vehicle.speed) / BOOST_SPEED, 0, 1),
       throttle: vehicle.throttleVis || 0,
-      surface: vehicle._inWater ? 'offroad' : vehicle._onRoad ? 'road' : 'offroad',
+      surface: vehicle._inWater ? 'offroad'
+        : vehicle._puddleKind === 'water' ? 'wet'
+        : vehicle._puddleKind === 'slush' ? 'snow'
+        : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
       draft: draftStrength,
       gust: started && !paused && lastGust ? lastGust.strength : 0,
@@ -895,6 +916,11 @@ function frame() {
     timeOfDay: settings.timeOfDay, weather: settings.weather, headlightsOn,
   });
   roadMesh?.setReflectorGlow?.(reflectorGlowLevel);
+  // Standing water follows the precipitation: rain pools, snow slushes,
+  // clear days dry the road back out (guarded inside roadMesh).
+  roadMesh?.setPuddleKind?.(computePuddleKind({
+    precipitation: environment.getSurface?.().precipitation, season: settings.season,
+  }));
 
   // HDRI ambience by time/weather + drifting water normals
   const envBase = { sunrise: 0.5, midday: 0.95, sunset: 0.38, night: 0.07 }[settings.timeOfDay] ?? 0.9;
@@ -930,6 +956,8 @@ function frame() {
     const w = Math.abs(lastGust.windMps) * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
     return `GUST ${lastGust.side > 0 ? '→' : '←'} · ${Math.round(w)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`;
   })() : null);
+  ui.setPuddle?.(started && !paused && lastPuddle
+    ? (lastPuddle.kind === 'water' ? 'PUDDLE · AQUAPLANING' : 'SLUSH PATCH') : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -964,6 +992,7 @@ function frame() {
         propHits, lastPropHit,
         rumble: rumbleStrength, lastRumble,
         gust: lastGust, gusting: Boolean(lastGust?.gusting),
+        puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),

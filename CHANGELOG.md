@@ -2,6 +2,16 @@
 
 ## Latest Changes
 
+- **Standing water**: rain and snow now grow visible patches on the road
+  instead of wetting it uniformly — dark reflective puddles pool in the
+  wheel tracks in spring and autumn rain, pale slush patches do the same
+  in falling snow, and each seeded patch (the same water in the picture
+  and in the physics, laid out by `src/world/puddles.js`
+  `puddleLayout`/`computePuddle` with unit tests) sheds grip and adds
+  drag as you cross it, with aquaplaning that bites harder the faster
+  you hit deep water, a `PUDDLE · AQUAPLANING`/`SLUSH PATCH` HUD chip, a
+  bright splash hiss in the tyres and a rooster tail off the wheels —
+  so a wet road finally has places to aim for or steer around.
 - **Crosswind gusts**: cloudy weather now physically pushes the car sideways
   instead of only darkening the sky — a gust field seeded by the drive
   blows in cells along the road (stronger in winter, autumn and offworld,

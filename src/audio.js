@@ -80,6 +80,12 @@ export function createAudio() {
       tgtTyreBP = 700;
       tgtTyreLP = 3500;
       tgtTyreRate = 0.95;
+    } else if (storedSurface === 'wet') {
+      // Standing water under the tyres (puddles.js): a bright hiss-splash
+      // band well above the dry-road tyre tone.
+      tgtTyreBP = 1500;
+      tgtTyreLP = 6500;
+      tgtTyreRate = 1.0;
     } else {
       tgtTyreBP = 900;
       tgtTyreLP = 7000;
@@ -415,6 +421,7 @@ export function createAudio() {
     let tRaw = 0.1 * sf;
     if (surface === 'offroad') tRaw *= 2.2;
     else if (surface === 'snow') tRaw *= 1.3;
+    else if (surface === 'wet') tRaw *= 1.9;
     screechActive = screech > 0.02;
     if (screechActive) tRaw = tRaw * (1 + screech * 1.2) + screech * 0.1 * sf;
     rawTyre = tRaw > 1 ? 1 : tRaw;
