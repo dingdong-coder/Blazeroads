@@ -2,6 +2,17 @@
 
 ## Latest Changes
 
+- **Crosswind gusts**: cloudy weather now physically pushes the car sideways
+  instead of only darkening the sky — a gust field seeded by the drive
+  blows in cells along the road (stronger in winter, autumn and offworld,
+  barely a breeze on clear days), shoving a tall bike hardest, a slab-sided
+  coach next and a low coupe least, so at cruising speed the car drifts a
+  lane-width unless you steer against it, with buffeting wind noise, a
+  light camera shake and a `GUST → · km/h` HUD chip naming the push. The
+  pure gust decision lives in `src/vehicle/windGust.js`
+  (`computeWindGust`) with unit tests, applied as a real lateral force
+  plus small yaw moment through the tyre model in `dynamics.js`
+  (`surface.crosswind`), so Autodrive steers into it like a driver would.
 - **Traffic light beams**: traffic cars now throw visible headlight beams
   after dark instead of just glowing lamp boxes — an oncoming car's beam
   and lamps carry for hundreds of metres so you can read its lane and

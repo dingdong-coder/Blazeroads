@@ -100,6 +100,11 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   tyres, a light camera shake and a touch of extra drag tell you you've
   left the tarmac before you're fully off-road, and it fades out again
   once the whole car is on the gravel.
+- **Crosswind gusts** — under cloudy skies the wind finally pushes back:
+  gust cells seeded along the road shove the car sideways (a bike most,
+  a coupe least), louder in winter and offworld, quieter on clear days,
+  with buffeting wind noise, a light shake and a `GUST` chip naming the
+  push — steer into it, or let Autodrive do the holding.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

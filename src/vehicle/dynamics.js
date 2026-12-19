@@ -421,6 +421,15 @@ function stepOnce(state, input, h, surface, spec, tune) {
   }
 
   // ---- external forces ----
+  // surface.crosswind (m/s² lateral accel, + = toward the car's right —
+  // windGust.js) is a real side force: it feeds FyTot so the tyres must
+  // scrub slip angle to hold the lane, plus a small yaw from the centre
+  // of pressure sitting ahead of the CG.
+  const crosswind = clamp(surface?.crosswind ?? 0, -3, 3);
+  if (crosswind !== 0) {
+    FyTot += m * crosswind;
+    yawMoment += m * crosswind * L * 0.05;
+  }
   // surface.draft (0..1, slipstream behind traffic — drafting.js) sheds
   // up to 48% of aerodynamic drag; rolling resistance is unaffected.
   const draft = clamp(surface?.draft ?? 0, 0, 1);

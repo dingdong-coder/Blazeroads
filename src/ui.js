@@ -114,6 +114,7 @@ export function createUI(callbacks) {
   const overtakeBadge = byId('overtake-badge');
   const hornBadge = byId('horn-badge');
   const bumpBadge = byId('bump-badge');
+  const gustBadge = byId('gust-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -151,6 +152,7 @@ export function createUI(callbacks) {
     setOvertake,
     setHorn,
     setBump,
+    setGust,
     showStart,
     hideStart,
     showPause,
@@ -707,6 +709,25 @@ export function createUI(callbacks) {
       lastBumpText = t;
     }
     bumpBadge.hidden = false;
+  }
+
+  // Crosswind-gust indicator: main shows it while a gust is pushing the
+  // car (windGust.js), text naming the push direction and wind speed.
+  // Guarded writes, like setBump — main calls this every frame.
+  let lastGustText = null;
+  function setGust(text) {
+    if (!gustBadge) return;
+    if (text == null || text === '') {
+      if (!gustBadge.hidden) gustBadge.hidden = true;
+      lastGustText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastGustText) {
+      gustBadge.textContent = t;
+      lastGustText = t;
+    }
+    gustBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

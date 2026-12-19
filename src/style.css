@@ -465,6 +465,17 @@ kbd {
   display: none;
 }
 
+.gust-badge {
+  background: rgba(96, 165, 250, 0.16);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #93c5fd;
+  font-weight: 700;
+}
+
+.gust-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

@@ -131,6 +131,12 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // lampGlow({glow, distanceM, oncoming}) → 0..1 lamp-lens glow, readable
 //   beyond the beam range. main passes trafficGlow() into traffic.update().
 //
+// ---- Crosswind gusts (src/vehicle/windGust.js, PURE) -------------------------
+// computeWindGust({s, weather, season, location, vehicle, seed, speed}) →
+//   null in calm stretches, else {strength, signedStrength, windMps,
+//   accelMps2, side, gusting}. main passes accelMps2 into dynamics via
+//   surface.crosswind (a real lateral force + small yaw in stepOnce).
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

@@ -20,6 +20,7 @@ import { createPassTracker } from './vehicle/passing.js';
 import { resolveTrafficCollision } from './vehicle/collision.js';
 import { resolvePropCollision } from './vehicle/propCollision.js';
 import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js';
+import { computeWindGust } from './vehicle/windGust.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -217,6 +218,9 @@ let draftStrength = 0;
 // dynamics grip/drag, the rumble audio channel and a light camera buzz.
 let rumbleStrength = 0;
 let lastRumble = null;
+// Crosswind gusts (windGust.js): the gust cell at the car's s, fed into
+// dynamics as a lateral force plus HUD/audio/camera feedback.
+let lastGust = null;
 // Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
 // pushed into the road mesh each frame (guarded writes inside).
 let reflectorGlowLevel = 0;
@@ -301,6 +305,7 @@ function resetCarToRoad(s, keepSpeed) {
   draftStrength = 0;
   rumbleStrength = 0; // a teleport must not keep buzzing on fresh tarmac
   lastRumble = null;
+  lastGust = null; // …nor keep shoving the car sideways after a reset
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -636,6 +641,15 @@ function simStep(dt) {
   rumbleStrength += ((lastRumble ? lastRumble.strength : 0) - rumbleStrength)
     * (1 - Math.exp(-16 * dt));
   if (rumbleStrength < 0.005) rumbleStrength = 0;
+  // Crosswind gusts: a seeded field along the road (windGust.js) shoves
+  // the car sideways as a real lateral force in the tyre model. Cloudy
+  // weather brings proper gusts; clear days stay a faint breeze, and
+  // Autodrive simply steers against it like a driver would.
+  lastGust = computeWindGust({
+    s: g.near.s, weather: settings.weather, season: settings.season,
+    location: settings.location, vehicle: settings.vehicle,
+    seed, speed: vehicle.speed,
+  });
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
       * (1 - RUMBLE_GRIP_CUT * rumbleStrength),
@@ -647,6 +661,7 @@ function simStep(dt) {
     wheelGround: g.wheelGround,
     tuning: currentTuning(),
     draft: draftStrength,
+    crosswind: lastGust ? lastGust.accelMps2 : 0,
   };
   const prevSpeed = vehicle.speed;
   stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
@@ -858,6 +873,9 @@ function frame() {
   // off-road line above stays the stronger, slower shake past the verge).
   if (started && !paused && rumbleStrength > 0.02) rig.addTrauma?.(dt * 0.55 * rumbleStrength);
   audio.setRumble?.(started && !paused ? rumbleStrength : 0);
+  // A gusting crosswind buffets the bodywork — a gentler shake than the
+  // rumble strip, and only while the gust is actually blowing.
+  if (started && !paused && lastGust?.gusting) rig.addTrauma?.(dt * 0.3 * lastGust.strength);
 
   // audio
   if (started) {
@@ -867,6 +885,7 @@ function frame() {
       surface: vehicle._inWater ? 'offroad' : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
       draft: draftStrength,
+      gust: started && !paused && lastGust ? lastGust.strength : 0,
     });
   }
 
@@ -905,6 +924,12 @@ function frame() {
   ui.setHorn?.(honking);
   ui.setPass?.(started && !paused && passChipTimer > 0 ? passChipText : null);
   ui.setBump?.(started && !paused && bumpChipTimer > 0 ? bumpChipText : null);
+  // Gust chip names the push direction (arrow = where the car is being
+  // shoved) and the wind speed, so a drift has an explanation on screen.
+  ui.setGust?.(started && !paused && lastGust?.gusting ? (() => {
+    const w = Math.abs(lastGust.windMps) * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+    return `GUST ${lastGust.side > 0 ? '→' : '←'} · ${Math.round(w)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -938,6 +963,7 @@ function frame() {
         bumps, lastBump,
         propHits, lastPropHit,
         rumble: rumbleStrength, lastRumble,
+        gust: lastGust, gusting: Boolean(lastGust?.gusting),
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),

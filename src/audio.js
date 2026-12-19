@@ -407,6 +407,10 @@ export function createAudio() {
     // In a slipstream the airflow over the car (and its noise) drops away.
     const draft = clamp01(opts.draft);
     rawWind = Math.pow(sf, 1.6) * 0.5 * (1 - 0.45 * draft);
+    // Crosswind gusts (windGust.js) buffet the bodywork: extra wind
+    // noise that is there even at a crawl, swelling with the gust.
+    const gust = clamp01(opts.gust);
+    if (gust > 0) rawWind = Math.min(1, rawWind + gust * 0.38 * (0.35 + 0.65 * sf));
 
     let tRaw = 0.1 * sf;
     if (surface === 'offroad') tRaw *= 2.2;
