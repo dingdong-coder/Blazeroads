@@ -487,6 +487,17 @@ kbd {
   display: none;
 }
 
+.journey-badge {
+  background: var(--accent-soft);
+  border-color: rgba(255, 180, 84, 0.65);
+  color: #ffd9a3;
+  font-weight: 700;
+}
+
+.journey-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

@@ -505,6 +505,45 @@ export function createAudio() {
     applyRumble();
   }
 
+  // Journey chime (journey.js): a soft bell struck when a kilometre
+  // milestone is crossed. One-shot oscillators per chime — milestones are
+  // minutes apart, so there is no persistent node to manage. A plain
+  // milestone is a single 880 Hz bell; arriving at a named place (every
+  // fifth kilometre) answers it with a second, higher strike. Safe no-op
+  // before unlock() and when muted (master already silences it).
+  function chime(major) {
+    if (disposed || !ctx || muted) return;
+    const now = ctx.currentTime;
+    const notes = major ? [659.25, 880] : [880];
+    try {
+      notes.forEach((freq, i) => {
+        const t0 = now + i * 0.22;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const partial = ctx.createOscillator();
+        partial.type = 'sine';
+        partial.frequency.value = freq * 2.76; // inharmonic bell partial
+        const gain = ctx.createGain();
+        const peak = (major ? 0.09 : 0.07) - i * 0.015;
+        gain.gain.setValueAtTime(0, t0);
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.4);
+        const pGain = ctx.createGain();
+        pGain.gain.setValueAtTime(peak * 0.32, t0);
+        pGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+        osc.connect(gain);
+        partial.connect(pGain);
+        pGain.connect(gain);
+        gain.connect(master);
+        osc.start(t0);
+        partial.start(t0);
+        osc.stop(t0 + 1.5);
+        partial.stop(t0 + 0.6);
+      });
+    } catch (e) { /* param scheduling unavailable headless */ }
+  }
+
   function setMuted(b) {
     if (disposed) return;
     muted = !!b;
@@ -549,5 +588,5 @@ export function createAudio() {
     rumbleSrc = rumbleGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, chime, dispose };
 }

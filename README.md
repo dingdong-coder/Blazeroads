@@ -105,6 +105,11 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   a coupe least), louder in winter and offworld, quieter on clear days,
   with buffeting wind noise, a light shake and a `GUST` chip naming the
   push — steer into it, or let Autodrive do the holding.
+- **Journey milestones** — every kilometre driven chimes softly with a
+  brief `N KM DRIVEN` chip, and every fifth kilometre names the seeded
+  place you have reached (`ELDERWICK · 5 KM`; offworld stretches get
+  their own names), so long drives feel like arriving somewhere instead
+  of only watching the odometer tick.
 - **Standing water** — rain pools as dark reflective puddles in the
   wheel tracks and snow grows pale slush patches, each seeded with the
   drive: cross one and it sheds grip and drags (aquaplaning that bites

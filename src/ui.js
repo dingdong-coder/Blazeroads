@@ -116,6 +116,7 @@ export function createUI(callbacks) {
   const bumpBadge = byId('bump-badge');
   const gustBadge = byId('gust-badge');
   const puddleBadge = byId('puddle-badge');
+  const journeyBadge = byId('journey-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -155,6 +156,7 @@ export function createUI(callbacks) {
     setBump,
     setGust,
     setPuddle,
+    setJourney,
     showStart,
     hideStart,
     showPause,
@@ -748,6 +750,25 @@ export function createUI(callbacks) {
       lastPuddleText = t;
     }
     puddleBadge.hidden = false;
+  }
+
+  // Journey-milestone indicator: main shows it briefly (with the place
+  // name or kilometre count) when a milestone is crossed (journey.js),
+  // then passes null. Guarded writes, like setPuddle.
+  let lastJourneyText = null;
+  function setJourney(text) {
+    if (!journeyBadge) return;
+    if (text == null || text === '') {
+      if (!journeyBadge.hidden) journeyBadge.hidden = true;
+      lastJourneyText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastJourneyText) {
+      journeyBadge.textContent = t;
+      lastJourneyText = t;
+    }
+    journeyBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

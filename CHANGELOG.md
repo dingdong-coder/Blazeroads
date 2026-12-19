@@ -2,6 +2,16 @@
 
 ## Latest Changes
 
+- **Journey milestones**: the drive now keeps a gentle tally of how far
+  it has come — every kilometre driven chimes softly and shows a brief
+  `N KM DRIVEN` HUD chip, and every fifth kilometre names the seeded
+  place just reached (`ELDERWICK · 5 KM`, with its own harder-sounding
+  offworld names) so a long haul finally feels like arriving somewhere,
+  while the tally re-arms cleanly after resets and new drives instead of
+  bursting stale chimes. The pure milestone and place-name logic lives
+  in `src/world/journey.js` (`createJourneyTracker`, `placeNameFor`,
+  `journeyPlaceAt`) with unit tests, fed by the odometer in `src/main.js`
+  and sounded by a synthesised two-note bell (`chime`) in `src/audio.js`.
 - **Standing water**: rain and snow now grow visible patches on the road
   instead of wetting it uniformly — dark reflective puddles pool in the
   wheel tracks in spring and autumn rain, pale slush patches do the same

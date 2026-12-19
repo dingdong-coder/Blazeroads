@@ -146,6 +146,18 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   patch, else {kind, strength, gripCut, dragAdd, depth, patch}; main
 //   folds gripCut/dragAdd into the dynamics surface on the road.
 
+// ---- Journey milestones (src/world/journey.js, PURE) -------------------------
+// placeNameFor(index, seed, biome?) → seeded name of the index-th 5 km
+//   stretch (adjacent stretches never share a name; offworld has its own
+//   palette). journeyPlaceAt(distanceM, seed, biome?) → {index, s0, s1,
+//   name, km} for the stretch holding distanceM.
+// createJourneyTracker(seed) → { update({distanceM, elevationM?, biome?})
+//   → null | {kind:'milestone'|'place', km, placeName?, index,
+//   distanceM, elevationM?}, milestones, places, nextInM(distanceM),
+//   reset(seed?) }. Arms on first update; a >250 m one-step odometer jump
+//   re-arms instead of firing. main feeds it the odometer each frame and
+//   turns events into a chime (audio.chime) + HUD chip (ui.setJourney).
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

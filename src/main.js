@@ -22,6 +22,7 @@ import { resolvePropCollision } from './vehicle/propCollision.js';
 import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js';
 import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
+import { createJourneyTracker } from './world/journey.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -204,6 +205,10 @@ function buildWorld() {
   scene.add(roadMesh.group);
   traffic = createTraffic({ road, seed });
   scene.add(traffic.group);
+  journeyTracker.reset(seed); // a new drive re-names its places from its seed
+  journeyChipTimer = 0;
+  journeyChipText = null;
+  lastJourney = null;
   // warm the streamed chunks before first frame
   for (let i = 0; i < 30; i++) terrain.update(0, 0, 0);
   resetCarToRoad(0, 0);
@@ -226,6 +231,13 @@ let lastGust = null;
 // grip (aquaplaning at speed) and drag through the dynamics surface,
 // and drives the spray/audio/HUD while the tyres are in it.
 let lastPuddle = null;
+// Journey milestones (journey.js): every kilometre driven chimes and
+// chips briefly; every fifth kilometre names the place reached. The
+// tracker is fed the odometer once per frame (see frame()).
+const journeyTracker = createJourneyTracker(seed);
+let journeyChipTimer = 0;
+let journeyChipText = null;
+let lastJourney = null;
 // Reflector-stud glow (reflectors.js): 0..1 from time/weather/headlights,
 // pushed into the road mesh each frame (guarded writes inside).
 let reflectorGlowLevel = 0;
@@ -862,6 +874,25 @@ function frame() {
   pendingBump = null;
   if (bumpChipTimer > 0) bumpChipTimer -= dt;
 
+  // Journey milestones: every kilometre of driving chimes softly; every
+  // fifth kilometre names the seeded place just reached (journey.js).
+  // Fed the odometer (which teleports and reversals cannot inflate), and
+  // updated even while paused so a resume never bursts stale milestones.
+  if (started) {
+    const jev = journeyTracker.update({
+      distanceM: odometerM, elevationM: vehicle.y, biome: settings.location,
+    });
+    if (jev && !paused) {
+      lastJourney = jev;
+      audio.chime?.(jev.kind === 'place');
+      journeyChipText = jev.kind === 'place'
+        ? `${String(jev.placeName || 'PLACE').toUpperCase()} · ${jev.km} KM`
+        : `${jev.km} KM DRIVEN`;
+      journeyChipTimer = jev.kind === 'place' ? 4 : 2.5;
+    }
+  }
+  if (journeyChipTimer > 0) journeyChipTimer -= dt;
+
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
@@ -958,6 +989,7 @@ function frame() {
   })() : null);
   ui.setPuddle?.(started && !paused && lastPuddle
     ? (lastPuddle.kind === 'water' ? 'PUDDLE · AQUAPLANING' : 'SLUSH PATCH') : null);
+  ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -993,6 +1025,10 @@ function frame() {
         rumble: rumbleStrength, lastRumble,
         gust: lastGust, gusting: Boolean(lastGust?.gusting),
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
+        journey: lastJourney,
+        journeyMilestones: journeyTracker.milestones,
+        journeyPlaces: journeyTracker.places,
+        nextMilestoneInM: journeyTracker.nextInM(odometerM),
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),
