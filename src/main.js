@@ -25,6 +25,8 @@ import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
 import { computeCurveAdvisory } from './world/curveAdvisory.js';
+import { createWildlifeTracker } from './world/wildlife.js';
+import { createWildlife } from './world/wildlifeView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -173,6 +175,10 @@ scene.add(car.group);
 // Wheel spray/dust/smoke view (wheelSpray.js over the pure spray.js
 // decision): particles are world-space, so plumes trail behind the car.
 const spray = createWheelSpray(scene);
+// Wildlife view (wildlifeView.js over the pure wildlife.js tracker):
+// pooled herds persist across world rebuilds like the spray, repositioned
+// from tracker snapshots each frame.
+const wildlifeView = createWildlife(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -208,6 +214,7 @@ function buildWorld() {
   traffic = createTraffic({ road, seed });
   scene.add(traffic.group);
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
+  recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   journeyChipTimer = 0;
   journeyChipText = null;
   lastJourney = null;
@@ -240,6 +247,17 @@ const journeyTracker = createJourneyTracker(seed);
 let journeyChipTimer = 0;
 let journeyChipText = null;
 let lastJourney = null;
+// Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
+// verge, go alert as the car closes, and scatter clear of the road — the
+// tracker is rebuilt with the world (seed/biome/season) and fed each frame.
+let wildlifeTracker = null;
+let lastWildlife = null;
+function recreateWildlifeTracker() {
+  wildlifeTracker = createWildlifeTracker(seed, {
+    biome: settings.location, season: settings.season,
+  });
+  lastWildlife = null;
+}
 // Upcoming-bend speed advisory (curveAdvisory.js): the recommended pace
 // for the tightest bend inside the braking horizon, shown while the car
 // is travelling faster than it (manual / autospeed only — the steering
@@ -335,6 +353,8 @@ function resetCarToRoad(s, keepSpeed) {
   lastGust = null; // …nor keep shoving the car sideways after a reset
   lastPuddle = null; // …nor keep aquaplaning after a reset
   lastCurveAdvisory = null; // …nor keep warning about the old bend
+  wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
+  lastWildlife = null;
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -411,6 +431,7 @@ function applyScene(idx) {
   environment.setWeather?.(sc.weather);
   terrain?.setSeason?.(sc.season);
   props?.setSeason?.(sc.season);
+  recreateWildlifeTracker(); // winter herds are scarcer: re-seed for the new season
   ui.setSetting?.('season', sc.season);
   ui.setSetting?.('timeOfDay', sc.timeOfDay);
   ui.setSetting?.('weather', sc.weather);
@@ -534,6 +555,7 @@ function onSetting(key, value) {
       break;
     case 'season':
       environment.setSeason?.(value); terrain?.setSeason?.(value); props?.setSeason?.(value);
+      recreateWildlifeTracker();
       break;
     case 'timeOfDay':
       environment.setTimeOfDay?.(value); updateHeadlightDefault();
@@ -846,6 +868,18 @@ function frame() {
     length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
   } : null, trafficGlowLevel);
 
+  // Wildlife: herds graze the verge, go alert as the car closes in, and
+  // scatter clear of the road (wildlife.js) — a held horn bolts them early.
+  // Frozen while paused or before the drive starts (the herd still breathes
+  // via the view's clock, it just doesn't wander off).
+  lastWildlife = wildlifeTracker?.update({
+    s: carS, lat: vehicle._lat || 0, speedMps: vehicle.speed,
+    dt: started && !paused ? dt : 0, honking, road,
+  }) || null;
+  wildlifeView.update(lastWildlife?.animals || [], {
+    road, terrain, time: performance.now() / 1000, season: settings.season,
+  });
+
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
   // speed. Runs once per frame on the fresh traffic snapshot; the
@@ -1035,6 +1069,15 @@ function frame() {
       ? `SHARP BEND ${arrow} · ${Math.round(rec)} ${unit}`
       : `BEND AHEAD ${arrow} · ${Math.round(rec)} ${unit} · IN ${Math.round(lastCurveAdvisory.distanceM)}m`;
   })() : null);
+  // Wildlife chip: a grazing herd inside the watch horizon ahead names its
+  // distance; one scattering off the verge escalates to a crossing warning.
+  ui.setWildlife?.(started && !paused && lastWildlife?.nearest ? (() => {
+    const n = lastWildlife.nearest;
+    const name = n.species === 'grazer' ? 'GRAZERS' : 'DEER';
+    return n.level === 'crossing'
+      ? `${name} CROSSING`
+      : `WILDLIFE AHEAD · ${Math.round(n.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1076,6 +1119,9 @@ function frame() {
         journeyPlaces: journeyTracker.places,
         nextMilestoneInM: journeyTracker.nextInM(odometerM),
         curveAdvisory: lastCurveAdvisory,
+        wildlife: lastWildlife,
+        wildlifeNearest: lastWildlife?.nearest || null,
+        wildlifeFleeing: lastWildlife?.fleeing || 0,
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),

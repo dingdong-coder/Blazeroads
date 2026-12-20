@@ -130,6 +130,12 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   drive: cross one and it sheds grip and drags (aquaplaning that bites
   harder with speed), splashes off the tyres, and shows a
   `PUDDLE · AQUAPLANING` chip, so wet roads have geography to aim for.
+- **Roadside wildlife** — herds of deer (tall pale grazers offworld) graze
+  the verge, heads up as you approach, then scatter clear of the road
+  before you arrive; honk at them and they bolt early. A `WILDLIFE AHEAD`
+  chip warns while they graze, escalating to a crossing warning as they
+  flee. Pure logic (`wildlifeLayout`, `createWildlifeTracker`) in
+  `src/world/wildlife.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

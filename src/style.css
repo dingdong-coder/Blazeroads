@@ -509,6 +509,17 @@ kbd {
   display: none;
 }
 
+.wildlife-badge {
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
+  font-weight: 700;
+}
+
+.wildlife-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

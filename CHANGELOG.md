@@ -2,6 +2,18 @@
 
 ## Latest Changes
 
+- **Roadside wildlife**: seeded herds now graze beside the road — deer in
+  the hills and taller pale grazers offworld, thinner on the ground in
+  winter — and they mind the traffic, lifting their heads as you close in
+  and scattering clear of the verge (running ahead of you along the road
+  when you come up behind them) well before you arrive, so a held horn
+  bolts them from a long way off and no animal is ever hit. A HUD chip
+  warns `WILDLIFE AHEAD · Nm` while a herd grazes inside your watch
+  horizon and escalates to `DEER CROSSING`/`GRAZERS CROSSING` once they
+  scatter. The pure herd/flee decision lives in `src/world/wildlife.js`
+  (`wildlifeLayout`, `createWildlifeTracker`) with unit tests, rendered as
+  pooled galloping low-poly animals in `src/world/wildlifeView.js` and
+  fed each frame in `src/main.js`.
 - **Curve-speed advisory**: the road ahead is now scanned at your current
   pace, and when the tightest bend inside your braking horizon wants a
   slower speed than you are carrying, a HUD chip names it with its

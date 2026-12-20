@@ -118,6 +118,7 @@ export function createUI(callbacks) {
   const puddleBadge = byId('puddle-badge');
   const journeyBadge = byId('journey-badge');
   const curveBadge = byId('curve-badge');
+  const wildlifeBadge = byId('wildlife-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -159,6 +160,7 @@ export function createUI(callbacks) {
     setPuddle,
     setJourney,
     setCurve,
+    setWildlife,
     showStart,
     hideStart,
     showPause,
@@ -790,6 +792,24 @@ export function createUI(callbacks) {
       lastCurveText = t;
     }
     curveBadge.hidden = false;
+  }
+
+  // Wildlife warning: main shows it while a herd grazes inside the watch
+  // horizon or scatters across the verge (wildlife.js). Guarded, like setCurve.
+  let lastWildlifeText = null;
+  function setWildlife(text) {
+    if (!wildlifeBadge) return;
+    if (text == null || text === '') {
+      if (!wildlifeBadge.hidden) wildlifeBadge.hidden = true;
+      lastWildlifeText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastWildlifeText) {
+      wildlifeBadge.textContent = t;
+      lastWildlifeText = t;
+    }
+    wildlifeBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

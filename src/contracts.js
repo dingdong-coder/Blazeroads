@@ -167,6 +167,19 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   (v²κ = comfortable lateral accel, grip/vehicle scaled). main shows it
 //   (ui.setCurve) in manual/autospeed only; assists brake on their own.
 
+// ---- Wildlife (src/world/wildlife.js, PURE + wildlifeView.js three) ----------
+// wildlifeLayout(s0, s1, halfWidthAt, seed, biome?, season?) → seeded herds
+//   [{id, sMid, side, species, animals:[{id, s, lat, scale, phase, heading,
+//   fleeSpeed}]}] grazing just off the verge (deer / offworld grazers).
+// createWildlifeTracker(seed, {biome?, season?}) → { update({s, lat?,
+//   speedMps?, dt?, honking?, road?}) → {animals:[{id, species, s, lat,
+//   scale, phase, heading, state:'graze'|'alert'|'flee'}…], nearest:
+//   {herdId, species, distanceM, side, count, animalsOnVerge,
+//   level:'watch'|'crossing'} | null, fleeing, count}, reset() }.
+// main feeds it each frame (honking bolts herds early), renders snapshots
+// via createWildlife(scene).update(animals, {road, terrain, time, season}),
+// and shows ui.setWildlife while a herd is inside the watch horizon.
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),
