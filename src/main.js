@@ -27,6 +27,8 @@ import { computeAmbience } from './world/ambience.js';
 import { computeCurveAdvisory } from './world/curveAdvisory.js';
 import { createWildlifeTracker } from './world/wildlife.js';
 import { createWildlife } from './world/wildlifeView.js';
+import { createSpeedZoneTracker, speedZoneLayout, SPEED_ZONE_APPROACH_M } from './world/speedZones.js';
+import { createSpeedZones } from './world/speedZoneView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -179,6 +181,10 @@ const spray = createWheelSpray(scene);
 // pooled herds persist across world rebuilds like the spray, repositioned
 // from tracker snapshots each frame.
 const wildlifeView = createWildlife(scene);
+// Average-speed check view (speedZoneView.js over the pure
+// speedZones.js layout): signed boards + camera pairs persist across
+// world rebuilds, repositioned per zone as they enter the window.
+const speedZoneView = createSpeedZones(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -215,9 +221,13 @@ function buildWorld() {
   scene.add(traffic.group);
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
+  speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
   journeyChipTimer = 0;
   journeyChipText = null;
   lastJourney = null;
+  speedChipTimer = 0;
+  speedChipText = null;
+  lastSpeedZone = null;
   // warm the streamed chunks before first frame
   for (let i = 0; i < 30; i++) terrain.update(0, 0, 0);
   resetCarToRoad(0, 0);
@@ -247,6 +257,15 @@ const journeyTracker = createJourneyTracker(seed);
 let journeyChipTimer = 0;
 let journeyChipText = null;
 let lastJourney = null;
+// Average-speed checks (speedZones.js): seeded signed stretches timed
+// between their start/finish cameras. The tracker is fed carS each
+// frame; finish events chip briefly, and while inside over the limit
+// the running average is named. Rebuilt with the world (seed).
+const speedZoneTracker = createSpeedZoneTracker(seed);
+let speedChipTimer = 0;
+let speedChipText = null;
+let lastSpeedZone = null;
+let lastSpeedZoneEvent = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -355,6 +374,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastCurveAdvisory = null; // …nor keep warning about the old bend
   wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
   lastWildlife = null;
+  speedChipTimer = 0; // …nor keep reporting the old stretch's average
+  speedChipText = null;
+  lastSpeedZone = null;
+  lastSpeedZoneEvent = null;
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -640,8 +663,16 @@ function simStep(dt) {
   // it; autospeed applies the same follow cap to its held speed.
   followGapForHud = null;
   overtakingForHud = false;
+  // Average-speed checks: an assist holding cruise through a signed
+  // stretch respects its limit (the driver in manual gets the chip).
+  let assistCruiseSpeed = cruiseSpeed;
+  if (assistMode !== 'off') {
+    const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
+      .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
+    if (zoneAhead) assistCruiseSpeed = Math.min(assistCruiseSpeed, zoneAhead.limitMps);
+  }
   const trafficOpts = assistMode !== 'off' ? {
-    cruiseSpeed,
+    cruiseSpeed: assistCruiseSpeed,
     traffic: traffic?.getAgents?.() || [],
     playerLength: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
     // Only full autodrive may pull out and pass; autosteer/autospeed keep
@@ -661,8 +692,8 @@ function simStep(dt) {
     }
   } else if (assistMode === 'autospeed') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
-    const heldSpeed = auto.followSpeed != null ? Math.min(cruiseSpeed, auto.followSpeed) : cruiseSpeed;
-    if (heldSpeed < cruiseSpeed) followGapForHud = auto.followGapM;
+    const heldSpeed = auto.followSpeed != null ? Math.min(assistCruiseSpeed, auto.followSpeed) : assistCruiseSpeed;
+    if (heldSpeed < assistCruiseSpeed) followGapForHud = auto.followGapM;
     throttle = clamp((heldSpeed - vehicle.speed) / 6, 0, 1);
     if (vehicle.speed > heldSpeed + 6) brake = Math.max(brake, 0.5);
   }
@@ -938,6 +969,33 @@ function frame() {
   }
   if (journeyChipTimer > 0) journeyChipTimer -= dt;
 
+  // Average-speed checks: the tracker times the car between a zone's
+  // start/finish cameras (speedZones.js). Updated even while paused
+  // (events discarded, dt 0) so a resume never bursts a stale result;
+  // a finish crossing chips briefly with the measured average.
+  if (started) {
+    const sz = speedZoneTracker.update({
+      s: carS, speedMps: vehicle.speed, dt: paused ? 0 : dt,
+    });
+    lastSpeedZone = sz;
+    if (sz.event && !paused) {
+      lastSpeedZoneEvent = sz.event;
+      const avg = sz.event.avgMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+      const lim = sz.event.limitMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+      const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+      speedChipText = sz.event.compliant
+        ? `SPEED CHECK CLEAR · AVG ${Math.round(avg)} ${unit}`
+        : `SPEED CHECK · AVG ${Math.round(avg)} ${unit} · LIMIT ${Math.round(lim)}`;
+      speedChipTimer = 3.2;
+    }
+  }
+  if (speedChipTimer > 0) speedChipTimer -= dt;
+  // Roadside picture: boards + cameras for checks in the streamed window.
+  speedZoneView.update(
+    speedZoneLayout(carS - 120, carS + 1100, road?.seed ?? seed),
+    { road, terrain },
+  );
+
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
@@ -1078,6 +1136,24 @@ function frame() {
       ? `${name} CROSSING`
       : `WILDLIFE AHEAD · ${Math.round(n.distanceM)}m`;
   })() : null);
+  // Speed-check chip: the finish result briefly; otherwise the signed
+  // limit naming its distance while approaching, and the running
+  // average only once it is actually over the limit (lifting off early
+  // repairs the average, so a compliant run stays quiet).
+  ui.setSpeedZone?.(started && !paused ? (() => {
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    if (speedChipTimer > 0 && speedChipText) return speedChipText;
+    if (!lastSpeedZone) return null;
+    if (lastSpeedZone.overLimit && lastSpeedZone.current && lastSpeedZone.avgMps != null) {
+      return `SPEED CHECK · AVG ${Math.round(lastSpeedZone.avgMps * 3.6 * conv)} ${unit} · LIMIT ${Math.round(lastSpeedZone.current.limitMps * 3.6 * conv)}`;
+    }
+    if (lastSpeedZone.approaching) {
+      const z = lastSpeedZone.approaching.zone;
+      return `SPEED CHECK AHEAD · ${Math.round(z.limitMps * 3.6 * conv)} ${unit} · IN ${Math.round(lastSpeedZone.approaching.distanceM)}m`;
+    }
+    return null;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1120,6 +1196,9 @@ function frame() {
         nextMilestoneInM: journeyTracker.nextInM(odometerM),
         curveAdvisory: lastCurveAdvisory,
         wildlife: lastWildlife,
+        speedZone: lastSpeedZone,
+        speedZoneEvent: lastSpeedZoneEvent,
+        speedZonesCompleted: speedZoneTracker.completed,
         wildlifeNearest: lastWildlife?.nearest || null,
         wildlifeFleeing: lastWildlife?.fleeing || 0,
         reflectorGlow: reflectorGlowLevel,

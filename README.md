@@ -136,6 +136,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   chip warns while they graze, escalating to a crossing warning as they
   flee. Pure logic (`wildlifeLayout`, `createWildlifeTracker`) in
   `src/world/wildlife.js` with unit tests.
+- **Average-speed checks** — signed stretches (50/60 km/h) with roadside
+  cameras time you between their start and finish boards: approach them
+  with the limit named ahead, ease off early to repair your average, and
+  the finish camera reports your measured pace. Autodrive and cruise
+  hold the signed limit through a check on their own. Pure logic
+  (`speedZoneLayout`, `createSpeedZoneTracker`) in
+  `src/world/speedZones.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

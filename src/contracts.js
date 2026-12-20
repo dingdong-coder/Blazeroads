@@ -180,6 +180,19 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // via createWildlife(scene).update(animals, {road, terrain, time, season}),
 // and shows ui.setWildlife while a herd is inside the watch horizon.
 
+// ---- Average-speed checks (src/world/speedZones.js, PURE + view) -------------
+// speedZoneLayout(s0, s1, seed) → seeded signed stretches
+//   [{id, bucket, s0, s1, sMid, lengthM, limitKmh, limitMps}] (one chance
+//   per 1600 m bucket, none in the first, never overlapping).
+// createSpeedZoneTracker(seed) → { update({s, speedMps, dt}) → {current,
+//   approaching:{zone,distanceM}|null, inside, avgMps, overLimit,
+//   event:{zone,avgMps,limitMps,overLimit,compliant}|null, completed},
+//   reset(seed?) }. main feeds carS each frame, shows ui.setSpeedZone
+//   (approach limit / over-limit running average / finish result),
+//   renders boards+cameras via speedZoneView.js, and caps assist cruise
+//   speeds to the zone limit while a check is ahead or under way.
+// Teleports (>120 m one-step s jumps) re-arm instead of firing results.
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

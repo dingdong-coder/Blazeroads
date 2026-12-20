@@ -2,6 +2,22 @@
 
 ## Latest Changes
 
+- **Average-speed checks**: seeded stretches of road are now signed
+  average-speed checks (50 or 60 km/h) with roadside camera pairs at the
+  start and finish boards, so a long straight gains a measured goal —
+  the HUD names the limit while approaching (`SPEED CHECK AHEAD · 50
+  km/h · IN 210m`), shows the running average only once it drifts over
+  the limit while inside, and reports the measured pace at the finish
+  camera (`SPEED CHECK CLEAR · AVG 47 km/h`), with easing off early
+  genuinely repairing the average since the whole stretch is judged
+  rather than any momentary peak. Full Autodrive and cruise hold the
+  signed limit through a check on their own, teleports and resets
+  re-arm the timing instead of firing stale results, and there are
+  still no fines or failing — just a pace to settle into. The pure
+  layout and timing logic lives in `src/world/speedZones.js`
+  (`speedZoneLayout`, `createSpeedZoneTracker`) with unit tests,
+  rendered as signed boards and pooled camera units in
+  `src/world/speedZoneView.js` and fed each frame in `src/main.js`.
 - **Roadside wildlife**: seeded herds now graze beside the road — deer in
   the hills and taller pale grazers offworld, thinner on the ground in
   winter — and they mind the traffic, lifting their heads as you close in

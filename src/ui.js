@@ -119,6 +119,7 @@ export function createUI(callbacks) {
   const journeyBadge = byId('journey-badge');
   const curveBadge = byId('curve-badge');
   const wildlifeBadge = byId('wildlife-badge');
+  const speedBadge = byId('speed-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -161,6 +162,7 @@ export function createUI(callbacks) {
     setJourney,
     setCurve,
     setWildlife,
+    setSpeedZone,
     showStart,
     hideStart,
     showPause,
@@ -810,6 +812,25 @@ export function createUI(callbacks) {
       lastWildlifeText = t;
     }
     wildlifeBadge.hidden = false;
+  }
+
+  // Average-speed-check warning/result: main shows the approach limit,
+  // the running over-limit average, then the finish result briefly.
+  // Guarded writes, like setWildlife — main calls this every frame.
+  let lastSpeedZoneText = null;
+  function setSpeedZone(text) {
+    if (!speedBadge) return;
+    if (text == null || text === '') {
+      if (!speedBadge.hidden) speedBadge.hidden = true;
+      lastSpeedZoneText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastSpeedZoneText) {
+      speedBadge.textContent = t;
+      lastSpeedZoneText = t;
+    }
+    speedBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------
