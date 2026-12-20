@@ -24,6 +24,7 @@ import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
+import { computeCurveAdvisory } from './world/curveAdvisory.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -239,6 +240,11 @@ const journeyTracker = createJourneyTracker(seed);
 let journeyChipTimer = 0;
 let journeyChipText = null;
 let lastJourney = null;
+// Upcoming-bend speed advisory (curveAdvisory.js): the recommended pace
+// for the tightest bend inside the braking horizon, shown while the car
+// is travelling faster than it (manual / autospeed only — the steering
+// assists already brake for corners themselves).
+let lastCurveAdvisory = null;
 // Natural soundscape (ambience.js): birds/crickets/rain/chime levels
 // for the scene the car is in, fed to audio.setAmbience each frame.
 let lastAmbience = null;
@@ -328,6 +334,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastRumble = null;
   lastGust = null; // …nor keep shoving the car sideways after a reset
   lastPuddle = null; // …nor keep aquaplaning after a reset
+  lastCurveAdvisory = null; // …nor keep warning about the old bend
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -1005,6 +1012,29 @@ function frame() {
   ui.setPuddle?.(started && !paused && lastPuddle
     ? (lastPuddle.kind === 'water' ? 'PUDDLE · AQUAPLANING' : 'SLUSH PATCH') : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
+  // Upcoming-bend advisory: while the car is faster than the tightest bend
+  // inside its braking horizon recommends (curveAdvisory.js), name that
+  // bend, its direction and the speed to aim for — "bend ahead" while
+  // comfortable braking room remains, "sharp bend" once it does not. The
+  // recommended pace follows the grip actually available (wet/snowy roads
+  // and puddles ask for slower corners), and the steering assists are
+  // excused: autodrive/autosteer already brake for this bend themselves.
+  lastCurveAdvisory = (started && !paused && assistMode !== 'autodrive' && assistMode !== 'autosteer')
+    ? computeCurveAdvisory({
+      s: carS, speedMps: vehicle.speed, road,
+      grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1),
+      vehicle: settings.vehicle,
+      onRoad: vehicle._onRoad,
+    })
+    : null;
+  ui.setCurve?.(lastCurveAdvisory ? (() => {
+    const rec = lastCurveAdvisory.recommendedMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const arrow = lastCurveAdvisory.side > 0 ? '→' : '←';
+    return lastCurveAdvisory.level === 'brake'
+      ? `SHARP BEND ${arrow} · ${Math.round(rec)} ${unit}`
+      : `BEND AHEAD ${arrow} · ${Math.round(rec)} ${unit} · IN ${Math.round(lastCurveAdvisory.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1045,6 +1075,7 @@ function frame() {
         journeyMilestones: journeyTracker.milestones,
         journeyPlaces: journeyTracker.places,
         nextMilestoneInM: journeyTracker.nextInM(odometerM),
+        curveAdvisory: lastCurveAdvisory,
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),

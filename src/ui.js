@@ -117,6 +117,7 @@ export function createUI(callbacks) {
   const gustBadge = byId('gust-badge');
   const puddleBadge = byId('puddle-badge');
   const journeyBadge = byId('journey-badge');
+  const curveBadge = byId('curve-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -157,6 +158,7 @@ export function createUI(callbacks) {
     setGust,
     setPuddle,
     setJourney,
+    setCurve,
     showStart,
     hideStart,
     showPause,
@@ -769,6 +771,25 @@ export function createUI(callbacks) {
       lastJourneyText = t;
     }
     journeyBadge.hidden = false;
+  }
+
+  // Upcoming-bend speed advisory: main shows it while the car is faster
+  // than the bend ahead recommends (curveAdvisory.js), text naming the
+  // bend direction and recommended speed. Guarded writes, like setJourney.
+  let lastCurveText = null;
+  function setCurve(text) {
+    if (!curveBadge) return;
+    if (text == null || text === '') {
+      if (!curveBadge.hidden) curveBadge.hidden = true;
+      lastCurveText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastCurveText) {
+      curveBadge.textContent = t;
+      lastCurveText = t;
+    }
+    curveBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

@@ -158,6 +158,15 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   re-arms instead of firing. main feeds it the odometer each frame and
 //   turns events into a chime (audio.chime) + HUD chip (ui.setJourney).
 
+// ---- Curve advisory (src/world/curveAdvisory.js, PURE) -----------------------
+// computeCurveAdvisory({s, speedMps, road, grip?, vehicle?, onRoad?}) →
+//   null | {side: 1|-1 (1 = bends right), direction, curv, bendS,
+//   distanceM, recommendedMps, overspeedMps, brakingM, horizonM,
+//   level: 'advisory'|'brake'} for the tightest bend inside the braking
+//   horizon when the car is faster than that bend's recommended pace
+//   (v²κ = comfortable lateral accel, grip/vehicle scaled). main shows it
+//   (ui.setCurve) in manual/autospeed only; assists brake on their own.
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

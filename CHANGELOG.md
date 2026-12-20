@@ -2,6 +2,23 @@
 
 ## Latest Changes
 
+- **Curve-speed advisory**: the road ahead is now scanned at your current
+  pace, and when the tightest bend inside your braking horizon wants a
+  slower speed than you are carrying, a HUD chip names it with its
+  direction and the recommended pace (`BEND AHEAD → · 55 km/h · IN
+  170m`, escalating to `SHARP BEND → · 55 km/h` once comfortable braking
+  must start now), so fast bends in the dark or the murk arrive as a
+  warning instead of a surprise. The recommended pace comes from a
+  comfortable lateral-acceleration target scaled by the grip actually
+  available (wet, snowy and puddled roads ask for slower corners, as does
+  a tall coach; a leaning bike is trusted further) and by the slope into
+  the bend (downhill bends lengthen the braking distance), while the chip
+  stays silent on straights, at gentle speeds, under the recommended pace
+  and off-road, and is excused while Autodrive or Autosteer is steering
+  since those assists already brake for the bend. The pure decision lives
+  in `src/world/curveAdvisory.js` (`computeCurveAdvisory`) with unit
+  tests, fed each frame in `src/main.js` and shown through
+  `ui.setCurve`.
 - **Natural soundscape**: the world outside the car is now audible —
   a dawn chorus at sunrise thinning to sparse daytime birdsong and
   near-silence in winter, crickets after dark, rain pattering on the

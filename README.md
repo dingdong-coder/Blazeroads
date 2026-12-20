@@ -105,6 +105,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   a coupe least), louder in winter and offworld, quieter on clear days,
   with buffeting wind noise, a light shake and a `GUST` chip naming the
   push — steer into it, or let Autodrive do the holding.
+- **Curve-speed advisory** — when you're carrying more speed than the
+  tightest bend inside your braking horizon recommends, a chip names the
+  bend, its direction and the pace to aim for (`SHARP BEND → · 55 km/h`),
+  slower still on wet, snowy or puddled roads and coming earlier into
+  downhill bends; silent on straights, at gentle speeds and while
+  Autodrive/Autosteer handles the corners. The pure decision
+  (`computeCurveAdvisory`) lives in `src/world/curveAdvisory.js` with
+  unit tests.
 - **Natural soundscape** — the world outside the car is audible: a
   dawn chorus at sunrise, sparse birdsong by day thinning to winter
   quiet, crickets after dark, rain pattering on the roof, and soft
