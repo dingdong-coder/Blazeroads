@@ -29,6 +29,8 @@ import { createWildlifeTracker } from './world/wildlife.js';
 import { createWildlife } from './world/wildlifeView.js';
 import { createSpeedZoneTracker, speedZoneLayout, SPEED_ZONE_APPROACH_M } from './world/speedZones.js';
 import { createSpeedZones } from './world/speedZoneView.js';
+import { computeRoadwork, roadworkLayout } from './world/roadworks.js';
+import { createRoadworks } from './world/roadworkView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -185,6 +187,10 @@ const wildlifeView = createWildlife(scene);
 // speedZones.js layout): signed boards + camera pairs persist across
 // world rebuilds, repositioned per zone as they enter the window.
 const speedZoneView = createSpeedZones(scene);
+// Roadworks view (roadworkView.js over the pure roadworks.js layout):
+// signed shoulder closures with cones, barriers and a works van,
+// repositioned per site as they enter the streamed window.
+const roadworkView = createRoadworks(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -266,6 +272,10 @@ let speedChipTimer = 0;
 let speedChipText = null;
 let lastSpeedZone = null;
 let lastSpeedZoneEvent = null;
+// Temporary roadworks (roadworks.js): the seeded shoulder closure at
+// the car (approach or inside), its signed limit and the lane offset
+// that keeps clear of it — fed to the assists and the HUD each step.
+let lastRoadwork = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -378,6 +388,7 @@ function resetCarToRoad(s, keepSpeed) {
   speedChipText = null;
   lastSpeedZone = null;
   lastSpeedZoneEvent = null;
+  lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -671,6 +682,16 @@ function simStep(dt) {
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
     if (zoneAhead) assistCruiseSpeed = Math.min(assistCruiseSpeed, zoneAhead.limitMps);
   }
+  // Temporary roadworks: the signed limit caps every assist while a
+  // site is approached or occupied, and the steering assists also
+  // shift their lane away from the closed verge (roadworks.js).
+  lastRoadwork = computeRoadwork({
+    s: carS, seed: road?.seed ?? seed,
+    halfWidthM: road ? road.widthAt(carS) : null,
+  });
+  if (assistMode !== 'off' && lastRoadwork.phase && lastRoadwork.limitMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRoadwork.limitMps);
+  }
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed: assistCruiseSpeed,
     traffic: traffic?.getAgents?.() || [],
@@ -678,6 +699,13 @@ function simStep(dt) {
     // Only full autodrive may pull out and pass; autosteer/autospeed keep
     // following in lane (the driver steers / pedals).
     allowOvertake: assistMode === 'autodrive',
+    // Steering assists give the works room: while approaching or inside
+    // a site their pursuit lane steps away from the closed verge. An
+    // explicit lane also (correctly) stops autodrive starting a pass
+    // through the cones.
+    ...((assistMode === 'autodrive' || assistMode === 'autosteer')
+      && lastRoadwork.laneActive && lastRoadwork.laneOffsetM != null
+      ? { laneOffset: lastRoadwork.laneOffsetM } : {}),
   } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -823,7 +851,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      props?.getObstacles?.() || [],
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -995,6 +1023,12 @@ function frame() {
     speedZoneLayout(carS - 120, carS + 1100, road?.seed ?? seed),
     { road, terrain },
   );
+  // Roadside picture: advance board, cone taper, barriers, van and
+  // crew for works sites in the streamed window (beacon pulsing).
+  roadworkView.update(
+    roadworkLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, time: performance.now() / 1000 },
+  );
 
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
@@ -1154,6 +1188,15 @@ function frame() {
     }
     return null;
   })() : null);
+  // Roadworks chip: the signed temporary limit with its distance while
+  // approaching a site, then the site named plainly while inside it.
+  ui.setRoadworks?.(started && !paused && lastRoadwork?.phase ? (() => {
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const lim = Math.round((lastRoadwork.limitMps || 0) * 3.6 * (settings.units === 'mph' ? 0.621371 : 1));
+    return lastRoadwork.inside
+      ? `ROADWORKS · ${lim} ${unit}`
+      : `ROADWORKS AHEAD · ${lim} ${unit} · IN ${Math.round(lastRoadwork.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1199,6 +1242,7 @@ function frame() {
         speedZone: lastSpeedZone,
         speedZoneEvent: lastSpeedZoneEvent,
         speedZonesCompleted: speedZoneTracker.completed,
+        roadwork: lastRoadwork,
         wildlifeNearest: lastWildlife?.nearest || null,
         wildlifeFleeing: lastWildlife?.fleeing || 0,
         reflectorGlow: reflectorGlowLevel,

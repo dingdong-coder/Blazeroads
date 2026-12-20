@@ -120,6 +120,7 @@ export function createUI(callbacks) {
   const curveBadge = byId('curve-badge');
   const wildlifeBadge = byId('wildlife-badge');
   const speedBadge = byId('speed-badge');
+  const roadworksBadge = byId('roadworks-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -163,6 +164,7 @@ export function createUI(callbacks) {
     setCurve,
     setWildlife,
     setSpeedZone,
+    setRoadworks,
     showStart,
     hideStart,
     showPause,
@@ -831,6 +833,26 @@ export function createUI(callbacks) {
       lastSpeedZoneText = t;
     }
     speedBadge.hidden = false;
+  }
+
+  // Roadworks warning: main shows the signed temporary limit with its
+  // distance while approaching a site, then names the site while
+  // inside it. Guarded writes, like setSpeedZone — main calls this
+  // every frame.
+  let lastRoadworksText = null;
+  function setRoadworks(text) {
+    if (!roadworksBadge) return;
+    if (text == null || text === '') {
+      if (!roadworksBadge.hidden) roadworksBadge.hidden = true;
+      lastRoadworksText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastRoadworksText) {
+      roadworksBadge.textContent = t;
+      lastRoadworksText = t;
+    }
+    roadworksBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

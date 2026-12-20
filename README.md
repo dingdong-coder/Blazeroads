@@ -143,6 +143,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   hold the signed limit through a check on their own. Pure logic
   (`speedZoneLayout`, `createSpeedZoneTracker`) in
   `src/world/speedZones.js` with unit tests.
+- **Temporary roadworks** — seeded shoulder closures with an advance
+  board (30/40 km/h), cone tapers, striped barriers, a works van with
+  a pulsing beacon and hi-vis crew. Ease off to the signed pace and
+  give the works room; Autodrive, Autosteer and cruise hold the limit
+  and shift lane away from the cones on their own. Pure logic
+  (`roadworkLayout`, `computeRoadwork`) in `src/world/roadworks.js`
+  with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

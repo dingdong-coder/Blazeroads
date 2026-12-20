@@ -531,6 +531,17 @@ kbd {
   display: none;
 }
 
+.roadworks-badge {
+  background: rgba(251, 146, 60, 0.16);
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fdba74;
+  font-weight: 700;
+}
+
+.roadworks-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

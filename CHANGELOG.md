@@ -2,6 +2,20 @@
 
 ## Latest Changes
 
+- **Temporary roadworks**: seeded stretches of road are now signed
+  temporary works areas, with an advance `ROADWORKS AHEAD` board naming
+  a 30 or 40 km/h limit, a cone taper closing off one shoulder, and
+  striped barriers, a parked works van with a pulsing amber beacon and
+  hi-vis crew behind them, so a quiet stretch gains a place to ease
+  off and give room — the HUD names the limit and its distance while
+  approaching and names the site while inside it, the works van is as
+  solid as the trees it sits among, and full Autodrive, Autosteer and
+  cruise hold the signed limit on their own while the steering assists
+  shift their lane away from the closed verge (and decline to overtake
+  past the cones). The pure layout and position logic lives in
+  `src/world/roadworks.js` (`roadworkLayout`, `computeRoadwork`) with
+  unit tests, rendered as pooled cones, barriers and figures in
+  `src/world/roadworkView.js` and fed each frame in `src/main.js`.
 - **Average-speed checks**: seeded stretches of road are now signed
   average-speed checks (50 or 60 km/h) with roadside camera pairs at the
   start and finish boards, so a long straight gains a measured goal —
