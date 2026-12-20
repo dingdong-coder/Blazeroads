@@ -31,6 +31,8 @@ import { createSpeedZoneTracker, speedZoneLayout, SPEED_ZONE_APPROACH_M } from '
 import { createSpeedZones } from './world/speedZoneView.js';
 import { computeRoadwork, roadworkLayout } from './world/roadworks.js';
 import { createRoadworks } from './world/roadworkView.js';
+import { computeFogBank, fogBankLayout } from './world/fogBanks.js';
+import { createFogBanks } from './world/fogBankView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -191,6 +193,11 @@ const speedZoneView = createSpeedZones(scene);
 // signed shoulder closures with cones, barriers and a works van,
 // repositioned per site as they enter the streamed window.
 const roadworkView = createRoadworks(scene);
+// Fog bank view (fogBankView.js over the pure fogBanks.js layout):
+// translucent mist slices + advance boards for banks in the streamed
+// window, persisted across world rebuilds like the other views. The
+// scene fog density it thickens lives in frame() (fog banks below).
+const fogBankView = createFogBanks(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -276,6 +283,12 @@ let lastSpeedZoneEvent = null;
 // the car (approach or inside), its signed limit and the lane offset
 // that keeps clear of it — fed to the assists and the HUD each step.
 let lastRoadwork = null;
+// Localized fog banks (fogBanks.js): the seeded bank at/near the car,
+// its ramped fog density applied over the scene fog in frame(), and
+// its recommended pace capping the assists. localFogDensity smooths
+// the applied density so entering/leaving the murk never snaps.
+let lastFogBank = null;
+let localFogDensity = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -389,6 +402,8 @@ function resetCarToRoad(s, keepSpeed) {
   lastSpeedZone = null;
   lastSpeedZoneEvent = null;
   lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
+  lastFogBank = null; // …nor keep driving through the old bank's murk
+  localFogDensity = null;
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -691,6 +706,19 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastRoadwork.phase && lastRoadwork.limitMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRoadwork.limitMps);
+  }
+  // Localized fog banks: an assist easing toward/through the murk
+  // holds the pace the bank's worst visibility allows (fogBanks.js);
+  // the driver in manual gets the HUD warning instead. The base
+  // density is the scene fog's current value (a floor, never cleared).
+  lastFogBank = computeFogBank({
+    s: carS, seed: road?.seed ?? seed,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    baseFogDensity: environment.getSurface?.().fogDensity,
+  });
+  if (assistMode !== 'off' && lastFogBank.assistActive && lastFogBank.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastFogBank.recommendedMps);
   }
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed: assistCruiseSpeed,
@@ -1029,6 +1057,13 @@ function frame() {
     roadworkLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, time: performance.now() / 1000 },
   );
+  // Roadside picture: mist slices + advance board for fog banks in the
+  // streamed window (fogBankView.js); a scene too clear for mist
+  // (suitability ~0) hides them entirely.
+  fogBankView.update(
+    fogBankLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, opacityScale: lastFogBank?.suitability ?? 0 },
+  );
 
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
@@ -1048,6 +1083,23 @@ function frame() {
 
   // environment + camera
   environment.update?.(dt, { x: vehicle.x, z: vehicle.z, y: vehicle.y });
+  // Localized fog: environment.update has just written the scene fog
+  // density, so thicken it here while inside a bank (fogBanks.js),
+  // smoothed so driving into the murk closes the world down gradually
+  // and leaving it opens back up — the scene density is the floor.
+  {
+    const baseFog = environment.getSurface?.().fogDensity;
+    const targetFog = started && !paused && lastFogBank?.inside && lastFogBank.fogDensity != null
+      ? Math.max(baseFog ?? 0, lastFogBank.fogDensity)
+      : (baseFog ?? null);
+    if (targetFog != null && scene.fog) {
+      if (localFogDensity == null) localFogDensity = targetFog;
+      const k = dt > 0 ? 1 - Math.exp(-2.2 * dt) : 0;
+      localFogDensity += (targetFog - localFogDensity) * k;
+      if (Math.abs(targetFog - localFogDensity) < 1e-6) localFogDensity = targetFog;
+      scene.fog.density = Math.max(baseFog ?? 0, localFogDensity);
+    }
+  }
   const speedFrac = clamp(Math.abs(vehicle.speed) / TOP_SPEED, 0, 1.4);
   rig.update?.(dt, vehicle, {
     speedFrac,
@@ -1197,6 +1249,18 @@ function frame() {
       ? `ROADWORKS · ${lim} ${unit}`
       : `ROADWORKS AHEAD · ${lim} ${unit} · IN ${Math.round(lastRoadwork.distanceM)}m`;
   })() : null);
+  // Fog chip: the murk ahead with its distance while approaching, and
+  // the visibility plus the pace it allows while inside the bank.
+  ui.setFog?.(started && !paused && lastFogBank?.phase ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastFogBank.inside) {
+      const rec = Math.round((lastFogBank.recommendedMps || 0) * 3.6 * conv);
+      const vis = Math.round(lastFogBank.visibilityM);
+      return `IN FOG · VIS ${vis}m · AIM ${rec} ${unit}`;
+    }
+    return `FOG AHEAD · IN ${Math.round(lastFogBank.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1243,6 +1307,8 @@ function frame() {
         speedZoneEvent: lastSpeedZoneEvent,
         speedZonesCompleted: speedZoneTracker.completed,
         roadwork: lastRoadwork,
+        fogBank: lastFogBank,
+        fogDensityApplied: scene.fog?.density ?? null,
         wildlifeNearest: lastWildlife?.nearest || null,
         wildlifeFleeing: lastWildlife?.fleeing || 0,
         reflectorGlow: reflectorGlowLevel,

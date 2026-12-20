@@ -150,6 +150,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   and shift lane away from the cones on their own. Pure logic
   (`roadworkLayout`, `computeRoadwork`) in `src/world/roadworks.js`
   with unit tests.
+- **Fog banks** — seeded banks of mist settle on stretches of road,
+  thickest at sunrise, sunset and under cloud in the damp seasons:
+  an amber `FOG · SLOW DOWN` board warns you, then the murk swallows
+  the road (visibility down to ~100 m at a bank's heart) before it
+  clears on the far side. The HUD names the visibility and the pace
+  it allows while you're in it, and the assists ease off to that pace
+  on their own. Pure logic (`fogSuitability`, `fogBankLayout`,
+  `computeFogBank`) in `src/world/fogBanks.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

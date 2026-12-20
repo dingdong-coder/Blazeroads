@@ -193,6 +193,23 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   speeds to the zone limit while a check is ahead or under way.
 // Teleports (>120 m one-step s jumps) re-arm instead of firing results.
 
+// ---- Fog banks (src/world/fogBanks.js, PURE + view) --------------------------
+// fogSuitability({season, timeOfDay, weather, location?}) → 0..1 how
+// misty the scene runs (cloudy spring sunrise 1; clear summer midday
+// ~0, below FOG_MIN_SUITABILITY no banks grow).
+// fogBankLayout(s0, s1, seed) → seeded banks
+//   [{id, bucket, s0, s1, sMid, lengthM, side, peak, peakDensity}]
+//   (one chance per 1500 m bucket, none in the first, never overlapping).
+// computeFogBank({s, seed, season, timeOfDay, weather, location?,
+//   baseFogDensity?}) → {bank, phase:'approach'|'inside'|null, inside,
+//   approaching, distanceM, strength, suitability, fogDensity,
+//   visibilityM, recommendedMps, assistActive}. Inside a bank,
+//   fogDensity is the absolute FogExp2 density the murk asks for
+//   (edge-ramped); outside it is null (scene fog rules). main applies
+//   fogDensity over scene.fog after environment.update (smoothed),
+//   shows ui.setFog, caps assist cruise to recommendedMps while
+//   assistActive, and renders banks via fogBankView.js.
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

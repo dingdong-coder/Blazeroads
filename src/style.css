@@ -542,6 +542,17 @@ kbd {
   display: none;
 }
 
+.fog-badge {
+  background: rgba(148, 197, 255, 0.16);
+  border-color: rgba(148, 197, 255, 0.55);
+  color: #bfdbfe;
+  font-weight: 700;
+}
+
+.fog-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

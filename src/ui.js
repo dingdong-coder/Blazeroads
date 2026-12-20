@@ -121,6 +121,7 @@ export function createUI(callbacks) {
   const wildlifeBadge = byId('wildlife-badge');
   const speedBadge = byId('speed-badge');
   const roadworksBadge = byId('roadworks-badge');
+  const fogBadge = byId('fog-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -165,6 +166,7 @@ export function createUI(callbacks) {
     setWildlife,
     setSpeedZone,
     setRoadworks,
+    setFog,
     showStart,
     hideStart,
     showPause,
@@ -853,6 +855,25 @@ export function createUI(callbacks) {
       lastRoadworksText = t;
     }
     roadworksBadge.hidden = false;
+  }
+
+  // Fog bank warning: main shows the murk ahead with its distance, then
+  // the visibility and pace to aim for while inside it (fogBanks.js).
+  // Guarded writes, like setRoadworks — main calls this every frame.
+  let lastFogText = null;
+  function setFog(text) {
+    if (!fogBadge) return;
+    if (text == null || text === '') {
+      if (!fogBadge.hidden) fogBadge.hidden = true;
+      lastFogText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastFogText) {
+      fogBadge.textContent = t;
+      lastFogText = t;
+    }
+    fogBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

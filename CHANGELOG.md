@@ -2,6 +2,24 @@
 
 ## Latest Changes
 
+- **Fog banks**: seeded banks of mist now settle on stretches of the
+  road instead of fog being one blanket density for the whole scene —
+  thickest at sunrise and sunset and under cloud in spring, autumn
+  and winter, and essentially absent on a clear summer midday — so a
+  long drive gains weather you meet as places: an amber `FOG · SLOW
+  DOWN` board on the verge, a wall of pale murk with soft translucent
+  slices you drive through while the scene fog thickens smoothly over
+  the bank's edges, visibility collapsing to around a hundred metres
+  at a bank's heart before the road opens up again on the far side.
+  The HUD names the bank ahead and its distance while approaching
+  (`FOG AHEAD · IN 210m`) and the visibility plus the pace it allows
+  while inside it (`IN FOG · VIS 118m · AIM 47 km/h`), and full
+  Autodrive, Autosteer and cruise ease off to that pace on their own
+  near and inside the murk. The pure suitability, layout and density
+  logic lives in `src/world/fogBanks.js` (`fogSuitability`,
+  `fogBankLayout`, `computeFogBank`) with unit tests, rendered as
+  pooled mist slices and signed boards in `src/world/fogBankView.js`
+  and fed each frame in `src/main.js`.
 - **Temporary roadworks**: seeded stretches of road are now signed
   temporary works areas, with an advance `ROADWORKS AHEAD` board naming
   a 30 or 40 km/h limit, a cone taper closing off one shoulder, and
