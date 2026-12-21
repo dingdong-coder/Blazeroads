@@ -564,6 +564,17 @@ kbd {
   display: none;
 }
 
+.rail-badge {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fda4af;
+  font-weight: 700;
+}
+
+.rail-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

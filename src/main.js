@@ -35,6 +35,8 @@ import { computeFogBank, fogBankLayout } from './world/fogBanks.js';
 import { createFogBanks } from './world/fogBankView.js';
 import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
+import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
+import { createRailCrossings } from './world/railCrossingView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -204,6 +206,10 @@ const fogBankView = createFogBanks(scene);
 // layout): gravel pull-outs with a named sign, bench, picnic table
 // and telescope, persisted across world rebuilds like the other views.
 const viewpointView = createViewpoints(scene);
+// Railway level crossing view (railCrossingView.js over the pure
+// railCrossings.js timetable): tracks, signals, barriers and trains,
+// persisted across world rebuilds like the other views.
+const railCrossingView = createRailCrossings(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -305,6 +311,14 @@ let viewpointChipTimer = 0;
 let viewpointChipText = null;
 let lastViewpoint = null;
 let lastViewpointEvent = null;
+// Railway level crossings (railCrossings.js): the seeded crossing
+// at/ahead of the car on the drive-clock timetable — barriers, stop
+// pace for the assists, the solid-arm resolution and the train's
+// sound all read from it each step. railClockS is the drive clock
+// (seconds spent driving; pauses and the start screen freeze it, so
+// a train never jumps while you are away).
+let railClockS = 0;
+let lastRailCrossing = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -425,6 +439,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastViewpoint = null;
   lastViewpointEvent = null;
   viewpointTracker.rearm?.();
+  lastRailCrossing = null; // …nor keep waiting at the old crossing's barriers
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -703,6 +718,7 @@ let firstFrame = true;
 function simStep(dt) {
   const raw = input.getState();
   let { throttle, brake, steer, boost, handbrake } = raw;
+  const prevCarS = carS; // for the crossing-barrier resolution below
   vehicle.s = carS;
 
   // Autodrive keeps the right-hand lane and (when a traffic snapshot is
@@ -740,6 +756,16 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastFogBank.assistActive && lastFogBank.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastFogBank.recommendedMps);
+  }
+  // Railway level crossings: while the barriers are down ahead, every
+  // assist eases to the stop line and waits (railCrossings.js gives
+  // the pace that settles there); the manual driver gets the HUD
+  // warning and the solid arm.
+  lastRailCrossing = computeRailCrossing({
+    s: carS, seed: road?.seed ?? seed, timeS: railClockS,
+  });
+  if (assistMode !== 'off' && lastRailCrossing.mustWait && lastRailCrossing.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRailCrossing.stopSpeedMps);
   }
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed: assistCruiseSpeed,
@@ -930,6 +956,40 @@ function simStep(dt) {
     }
   }
 
+  // Solid crossing barriers: driving into the track band while the
+  // arms are down eases the car back out to the stop line and stops
+  // it there (railCrossings.js) — a car already on the tracks is let
+  // through to clear them. Shares the bump thud/jolt/chip.
+  {
+    const hit = resolveCrossingBarrier({
+      prevS: prevCarS, s: carS, crossing: lastRailCrossing?.crossing || null,
+      barrier: lastRailCrossing?.barrier ?? 0, speedMps: vehicle.speed,
+      vehicleLengthM: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+    });
+    if (hit) {
+      const latNow = vehicle._lat ?? 0;
+      const smp = road.sampleAt(hit.targetS);
+      vehicle.x = smp.x + smp.rightX * latNow;
+      vehicle.z = smp.z + smp.rightZ * latNow;
+      vehicle.y = smp.y;
+      vehicle.speed = hit.targetSpeedMps;
+      vehicle.latSpeed = 0;
+      vehicle.vx = 0;
+      vehicle.vz = 0;
+      if (Array.isArray(vehicle.wheels)) {
+        for (const w of vehicle.wheels) w.omega = 0;
+      }
+      carS = hit.targetS;
+      vehicle.s = carS;
+      vehicle._lat = latNow;
+      if (bumpCooldown <= 0) {
+        bumpCooldown = 0.5;
+        pendingBump = { ...hit, kind: 'barrier', relSpeedMps: Math.abs(hit.strength) * 25 };
+        bumps += 1;
+      }
+    }
+  }
+
   const travelled = Math.abs(vehicle.speed) * dt;
   odometerM += travelled;
   profile.totalDistanceM += travelled;
@@ -947,6 +1007,7 @@ function frame() {
   }
 
   if (started && !paused) {
+    railClockS += dt; // the crossing timetable runs on driving time (railCrossings.js)
     accumulator += dt * settings.speedFactor;
     let n = 0;
     while (accumulator >= STEP && n < 6) {
@@ -1018,7 +1079,8 @@ function frame() {
     const relDisplay = ev.relSpeedMps * 3.6 * (settings.units === 'mph' ? 0.621371 : 1);
     // Prop contacts (propCollision.js) carry targetX and name the prop;
     // traffic contacts keep the plain BUMP label.
-    const bumpName = ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
+    const bumpName = ev.kind === 'barrier' ? 'BARRIER'
+      : ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
       ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
       : bumpName;
@@ -1111,6 +1173,20 @@ function frame() {
     viewpointLayout(carS - 140, carS + 1100, road?.seed ?? seed, settings.location),
     { road, terrain },
   );
+  // Roadside picture: tracks, signals, barriers and trains for
+  // crossings in the streamed window (railCrossingView.js), posed
+  // from the same drive-clock timetable the physics read.
+  railCrossingView.update(
+    crossingLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, timeS: railClockS },
+  );
+  if (!started || paused) {
+    // Keep the HUD/debug picture current on the frozen clock without
+    // running the sim (main reads lastRailCrossing every frame).
+    lastRailCrossing = computeRailCrossing({
+      s: carS, seed: road?.seed ?? seed, timeS: railClockS,
+    });
+  }
 
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
@@ -1187,6 +1263,9 @@ function frame() {
     speedMps: Math.abs(vehicle.speed),
   });
   audio.setAmbience?.(started && !paused ? lastAmbience : null);
+  // Crossing bell, horn and passing rumble fade with the train's
+  // distance (railCrossings.js decides); silent while paused.
+  audio.setRailCrossing?.(started && !paused ? lastRailCrossing : null);
 
   // Reflector studs: bright rows tracing the corridor after dark, pale
   // fittings by day (reflectors.js decides from scene + headlights).
@@ -1326,6 +1405,19 @@ function frame() {
     }
     return null;
   })() : null);
+  // Level-crossing chip: the crossing named with its distance in
+  // clear air, WAIT at the line while the barriers are down, and
+  // TRAIN PASSING while one is on the tracks ahead (railCrossings.js).
+  ui.setRailCrossing?.(started && !paused && lastRailCrossing?.crossing ? (() => {
+    const rc = lastRailCrossing;
+    if (rc.inside) return rc.phase === 'passing' ? 'TRAIN PASSING' : 'ON THE TRACKS · KEEP CLEARING';
+    if (rc.mustWait) {
+      return rc.distanceM <= 14
+        ? 'LEVEL CROSSING · WAIT'
+        : `LEVEL CROSSING CLOSED · IN ${Math.round(rc.distanceM)}m`;
+    }
+    return `LEVEL CROSSING AHEAD · IN ${Math.round(rc.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1375,6 +1467,9 @@ function frame() {
         fogBank: lastFogBank,
         viewpoint: lastViewpoint,
         viewpointEvent: lastViewpointEvent,
+        railCrossing: lastRailCrossing,
+        railBarrier: lastRailCrossing?.barrier ?? 0,
+        railClockS,
         viewpointsVisited: viewpointTracker.visited,
         fogDensityApplied: scene.fog?.density ?? null,
         wildlifeNearest: lastWildlife?.nearest || null,

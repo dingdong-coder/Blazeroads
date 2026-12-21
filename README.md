@@ -166,6 +166,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   it allows while you're in it, and the assists ease off to that pace
   on their own. Pure logic (`fogSuitability`, `fogBankLayout`,
   `computeFogBank`) in `src/world/fogBanks.js` with unit tests.
+- **Railway level crossings** — seeded tracks cross the road every
+  couple of kilometres with flashing signals, crossbucks and striped
+  barriers: a freight train blows its horn, the bell rings and the
+  arms come down, and you wait at the line (Autodrive waits too)
+  until it rumbles through and the road opens again. Pure logic
+  (`crossingLayout`, `trainStateAt`, `computeRailCrossing`) in
+  `src/world/railCrossings.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

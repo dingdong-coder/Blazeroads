@@ -123,6 +123,7 @@ export function createUI(callbacks) {
   const roadworksBadge = byId('roadworks-badge');
   const fogBadge = byId('fog-badge');
   const viewpointBadge = byId('viewpoint-badge');
+  const railBadge = byId('rail-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -169,6 +170,7 @@ export function createUI(callbacks) {
     setRoadworks,
     setFog,
     setViewpoint,
+    setRailCrossing,
     showStart,
     hideStart,
     showPause,
@@ -896,6 +898,26 @@ export function createUI(callbacks) {
       lastViewpointText = t;
     }
     viewpointBadge.hidden = false;
+  }
+
+  // Level-crossing notice: main shows the crossing ahead with its
+  // distance in clear air, then WAIT / TRAIN PASSING while the
+  // barriers are down (railCrossings.js). Guarded writes, like
+  // setViewpoint — main calls this every frame.
+  let lastRailText = null;
+  function setRailCrossing(text) {
+    if (!railBadge) return;
+    if (text == null || text === '') {
+      if (!railBadge.hidden) railBadge.hidden = true;
+      lastRailText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastRailText) {
+      railBadge.textContent = t;
+      lastRailText = t;
+    }
+    railBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

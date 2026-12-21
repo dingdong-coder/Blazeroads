@@ -36,6 +36,17 @@ export function createAudio() {
   let rumbleGain = null;
   let lastRumbleGain = 0;
   let rumbleStrength = 0;
+  // Level crossing (railCrossings.js): looping rumble under a passing
+  // train, its two-tone horn on approach, and struck bells while the
+  // barriers fall — all driven per frame by setRailCrossing().
+  let railSrc = null;
+  let railGain = null;
+  let railHornGain = null;
+  let lastRailGain = 0;
+  let lastRailHornGain = 0;
+  let railTrainLevel = 0;
+  let railHornOn = false;
+  let railBellParity = null;
   // Natural soundscape (ambience.js): persistent cricket/rain beds plus
   // sparsely scheduled one-shot bird phrases and offworld chimes.
   let cricketOsc = null;
@@ -136,6 +147,7 @@ export function createAudio() {
       lastTyreGain = tTyre;
     }
     applyRumble();
+    applyRail();
     // The soundscape rides half the wind volume (it is outside-the-car
     // sound), floored so a silent wind slider never mutes the world
     // entirely — the master volume still governs audibility.
@@ -146,6 +158,45 @@ export function createAudio() {
         lastAmbienceBus = bus;
       }
     }
+  }
+
+  // The train is outside-the-car sound: it rides the wind volume, and
+  // is silenced outright while muted (setRailCrossing feeds levels).
+  function applyRail() {
+    if (!ctx || !railGain || !railHornGain) return;
+    const now = ctx.currentTime;
+    const tTrain = muted ? 0 : 0.5 * clamp01(railTrainLevel) * (0.35 + 0.65 * vols.wind);
+    if (Math.abs(tTrain - lastRailGain) > 0.002) {
+      railGain.gain.setTargetAtTime(tTrain, now, 0.08);
+      lastRailGain = tTrain;
+    }
+    const tHorn = muted || !railHornOn ? 0 : 0.11 * (0.35 + 0.65 * vols.wind);
+    if (Math.abs(tHorn - lastRailHornGain) > 0.002) {
+      railHornGain.gain.setTargetAtTime(tHorn, now, 0.06);
+      lastRailHornGain = tHorn;
+    }
+  }
+
+  // One struck crossing bell: a bright inharmonic ping, gone in ~0.3 s.
+  function strikeRailBell() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = 1180;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.045 * (0.4 + 0.6 * vols.wind), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3200;
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    } catch (e) { /* param scheduling unavailable headless */ }
   }
 
   // Shoulder rumble rides the tyre volume: it is tyre noise, sharpened.
@@ -360,6 +411,39 @@ export function createAudio() {
       rumbleGain.connect(master);
       rumbleSrc.start();
 
+      // Level crossing: a freight rumble (noise through a deep
+      // lowpass, silent until a train is near) plus its horn — two
+      // detuned triangles (311 + 370 Hz, the classic train chord)
+      // through a lowpass, silent until setRailCrossing blows it.
+      railSrc = ctx.createBufferSource();
+      railSrc.buffer = noiseBuffer;
+      railSrc.loop = true;
+      railSrc.playbackRate.value = 0.45;
+      const railFilter = ctx.createBiquadFilter();
+      railFilter.type = 'lowpass';
+      railFilter.frequency.value = 190;
+      railGain = ctx.createGain();
+      railGain.gain.value = 0;
+      railSrc.connect(railFilter);
+      railFilter.connect(railGain);
+      railGain.connect(master);
+      railSrc.start();
+
+      railHornGain = ctx.createGain();
+      railHornGain.gain.value = 0;
+      const railHornFilter = ctx.createBiquadFilter();
+      railHornFilter.type = 'lowpass';
+      railHornFilter.frequency.value = 1400;
+      railHornFilter.connect(railHornGain);
+      railHornGain.connect(master);
+      for (const freq of [311.1, 370]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        osc.connect(railHornFilter);
+        osc.start();
+      }
+
       // Natural soundscape (ambience.js levels arrive per frame via
       // setAmbience): a shared ambienceGain bus (scaled by the wind
       // volume — it is outside-the-car sound) feeds two persistent
@@ -416,6 +500,7 @@ export function createAudio() {
       hornOscA = hornOscB = hornGain = null;
       bumpSrc = bumpGain = null;
       rumbleSrc = rumbleGain = null;
+      railSrc = railGain = railHornGain = null;
       cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
       return false;
     }
@@ -574,6 +659,26 @@ export function createAudio() {
     if (disposed) return;
     rumbleStrength = clamp01(strength);
     applyRumble();
+  }
+
+  // Level-crossing state (railCrossings.js computeRailCrossing):
+  // { bell, lampA, trainLevel, horn } or null for open road. The bell
+  // strikes on each lamp alternation while the barriers work; the
+  // horn blows on the train's approach. Safe no-op before unlock().
+  function setRailCrossing(state) {
+    if (disposed) return;
+    railTrainLevel = state ? clamp01(state.trainLevel) : 0;
+    railHornOn = Boolean(state && state.horn);
+    if (state && state.bell) {
+      const parity = state.lampA ? 1 : 0;
+      if (railBellParity !== parity) {
+        railBellParity = parity;
+        strikeRailBell();
+      }
+    } else {
+      railBellParity = null;
+    }
+    applyRail();
   }
 
   // Journey chime (journey.js): a soft bell struck when a kilometre
@@ -753,5 +858,5 @@ export function createAudio() {
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, chime, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, setRailCrossing, chime, setAmbience, dispose };
 }

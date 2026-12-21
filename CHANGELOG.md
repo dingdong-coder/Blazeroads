@@ -2,6 +2,28 @@
 
 ## Latest Changes
 
+- **Railway level crossings**: seeded tracks now cut across the road
+  every couple of kilometres, with twin rails on a ballast bed,
+  flashing-light signals and crossbucks on both approaches, and
+  striped barrier arms over each right-hand lane — and on the
+  crossing's own timetable a freight train blows its horn, drops the
+  barriers with a ringing bell, and rumbles through before the road
+  is handed back, so a long drive gains places where the road itself
+  pauses and you wait with it. The HUD names the crossing ahead in
+  clear air (`LEVEL CROSSING AHEAD · IN 210m`), turns to
+  `LEVEL CROSSING · WAIT` at the line while the arms are down, and
+  calls `TRAIN PASSING` while the consist is on the rails; a lowered
+  arm is solid, holding you at the stop line (or letting you clear
+  the tracks if you were already on them when the barriers fell),
+  and full Autodrive and cruise ease to the stop line and wait
+  their turn on their own. The pure timetable, stop-pace and
+  barrier-resolution logic lives in `src/world/railCrossings.js`
+  (`crossingLayout`, `trainStateAt`, `computeRailCrossing`,
+  `resolveCrossingBarrier`) with unit tests, rendered as segmented
+  track, signals, barriers and trains in
+  `src/world/railCrossingView.js`, sounded by a synthesised bell,
+  horn and rumble in `src/audio.js`, and fed each frame in
+  `src/main.js`.
 - **Scenic viewpoints**: seeded gravel pull-outs now open off one
   verge every couple of kilometres so the drive has places worth
   stopping for instead of only places to get through — a brown
