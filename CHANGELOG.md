@@ -2,6 +2,24 @@
 
 ## Latest Changes
 
+- **Scenic viewpoints**: seeded gravel pull-outs now open off one
+  verge every couple of kilometres so the drive has places worth
+  stopping for instead of only places to get through — a brown
+  `VIEWPOINT` sign names the stretch ahead (`VIEWPOINT AHEAD ·
+  ELDERWICK OVERLOOK · IN 210m`), the pad itself is a stepped run of
+  gravel along the road's curve edged with stones, and a bench, a
+  picnic table and a coin telescope wait on its outer edge aimed at
+  the view. Pull onto the pad on the signed side, roll to a stop and
+  sit a moment, and the viewpoint is arrived at once (`VIEWPOINT
+  REACHED · ELDERWICK OVERLOOK`): a soft chime, the placename rested
+  on screen while you are pulled in, and the birdsong or crickets of
+  wherever you stopped suddenly loud in the quiet, with still no
+  score, timer or failing attached. The pure layout, pad-band and
+  stop-to-arrive logic lives in `src/world/viewpoints.js`
+  (`viewpointLayout`, `computeViewpoint`, `createViewpointTracker`)
+  with unit tests, rendered as stepped pads, signed boards and pooled
+  furniture in `src/world/viewpointView.js` and fed each frame in
+  `src/main.js`.
 - **Fog banks**: seeded banks of mist now settle on stretches of the
   road instead of fog being one blanket density for the whole scene —
   thickest at sunrise and sunset and under cloud in spring, autumn

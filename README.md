@@ -150,6 +150,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   and shift lane away from the cones on their own. Pure logic
   (`roadworkLayout`, `computeRoadwork`) in `src/world/roadworks.js`
   with unit tests.
+- **Scenic viewpoints** — seeded gravel pull-outs with a named brown
+  sign, a stone-edged pad, a bench, a picnic table and a coin
+  telescope look out over the verge every couple of kilometres:
+  pull in on the signed side and stop, and the viewpoint is arrived
+  at once (soft chime, place named on the HUD, soundscape up) — a
+  destination to brake for, with nothing to fail. Pure logic
+  (`viewpointLayout`, `computeViewpoint`, `createViewpointTracker`)
+  in `src/world/viewpoints.js` with unit tests.
 - **Fog banks** — seeded banks of mist settle on stretches of road,
   thickest at sunrise, sunset and under cloud in the damp seasons:
   an amber `FOG · SLOW DOWN` board warns you, then the murk swallows

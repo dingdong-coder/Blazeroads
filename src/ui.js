@@ -122,6 +122,7 @@ export function createUI(callbacks) {
   const speedBadge = byId('speed-badge');
   const roadworksBadge = byId('roadworks-badge');
   const fogBadge = byId('fog-badge');
+  const viewpointBadge = byId('viewpoint-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -167,6 +168,7 @@ export function createUI(callbacks) {
     setSpeedZone,
     setRoadworks,
     setFog,
+    setViewpoint,
     showStart,
     hideStart,
     showPause,
@@ -874,6 +876,26 @@ export function createUI(callbacks) {
       lastFogText = t;
     }
     fogBadge.hidden = false;
+  }
+
+  // Scenic viewpoint notice: main shows the named pull-out ahead with
+  // its distance, invites the stop while alongside, and rests on the
+  // parked-arrival text while pulled in (viewpoints.js). Guarded
+  // writes, like setFog — main calls this every frame.
+  let lastViewpointText = null;
+  function setViewpoint(text) {
+    if (!viewpointBadge) return;
+    if (text == null || text === '') {
+      if (!viewpointBadge.hidden) viewpointBadge.hidden = true;
+      lastViewpointText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastViewpointText) {
+      viewpointBadge.textContent = t;
+      lastViewpointText = t;
+    }
+    viewpointBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

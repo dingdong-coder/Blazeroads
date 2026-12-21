@@ -210,6 +210,22 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   shows ui.setFog, caps assist cruise to recommendedMps while
 //   assistActive, and renders banks via fogBankView.js.
 //
+// ---- Scenic viewpoints (src/world/viewpoints.js, PURE + view) ----------------
+// viewpointLayout(s0, s1, seed, biome?) → seeded pull-outs
+//   [{id, bucket, s0, s1, sMid, lengthM, side, name, kind, padWidthM,
+//     padInnerM}] (one chance per 1800 m bucket, none in the first,
+//   never overlapping; `side` is the verge the pad opens on).
+// computeViewpoint({s, lat, halfWidthM, seed, biome?, speedMps?}) →
+//   {viewpoint, phase:'approach'|'alongside'|'pulled-in'|null, inside,
+//    pulledIn, stopped, approaching, distanceM}.
+// createViewpointTracker(seed) → { update({s, lat, halfWidthM,
+//   speedMps, dt}) → {current, approaching, inside, pulledIn, parked,
+//   dwellS, event:{viewpoint,kind:'arrived',dwellS}|null, visited},
+//   reset(seed?), rearm(), hasVisited(id), visited }.
+// main feeds it each frame (event fires once per pad when pulled in
+// and stopped), shows ui.setViewpoint, and renders pads/signs/
+// furniture via viewpointView.js.
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

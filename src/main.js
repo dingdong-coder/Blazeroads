@@ -33,6 +33,8 @@ import { computeRoadwork, roadworkLayout } from './world/roadworks.js';
 import { createRoadworks } from './world/roadworkView.js';
 import { computeFogBank, fogBankLayout } from './world/fogBanks.js';
 import { createFogBanks } from './world/fogBankView.js';
+import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
+import { createViewpoints } from './world/viewpointView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -198,6 +200,10 @@ const roadworkView = createRoadworks(scene);
 // window, persisted across world rebuilds like the other views. The
 // scene fog density it thickens lives in frame() (fog banks below).
 const fogBankView = createFogBanks(scene);
+// Scenic viewpoint view (viewpointView.js over the pure viewpoints.js
+// layout): gravel pull-outs with a named sign, bench, picnic table
+// and telescope, persisted across world rebuilds like the other views.
+const viewpointView = createViewpoints(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -235,6 +241,7 @@ function buildWorld() {
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
+  viewpointTracker.reset(road.seed); // …and re-plants its scenic pull-outs (road.seed: the same seed the view lays out from)
   journeyChipTimer = 0;
   journeyChipText = null;
   lastJourney = null;
@@ -289,6 +296,15 @@ let lastRoadwork = null;
 // the applied density so entering/leaving the murk never snaps.
 let lastFogBank = null;
 let localFogDensity = null;
+// Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
+// car — approach distance, pulled-in state and the stop-to-arrive
+// event that chimes once per pad. The tracker is rebuilt with the
+// world (seed) like the speed checks.
+const viewpointTracker = createViewpointTracker(seed);
+let viewpointChipTimer = 0;
+let viewpointChipText = null;
+let lastViewpoint = null;
+let lastViewpointEvent = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -404,6 +420,11 @@ function resetCarToRoad(s, keepSpeed) {
   lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
   lastFogBank = null; // …nor keep driving through the old bank's murk
   localFogDensity = null;
+  viewpointChipTimer = 0; // …nor keep inviting you to the old pull-out
+  viewpointChipText = null;
+  lastViewpoint = null;
+  lastViewpointEvent = null;
+  viewpointTracker.rearm?.();
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -1065,6 +1086,32 @@ function frame() {
     { road, terrain, opacityScale: lastFogBank?.suitability ?? 0 },
   );
 
+  // Scenic viewpoints: the tracker watches for a stop on the pad
+  // (viewpoints.js). Updated even while paused (dt 0, events
+  // discarded) so a resume never bursts a stale arrival; pulling in
+  // and sitting still chimes once per viewpoint with the place named.
+  if (started) {
+    const vp = viewpointTracker.update({
+      s: carS, lat: vehicle._lat ?? 0,
+      halfWidthM: road ? road.widthAt(carS) : null,
+      speedMps: vehicle.speed, dt: paused ? 0 : dt, biome: settings.location,
+    });
+    lastViewpoint = vp;
+    if (vp.event && !paused) {
+      lastViewpointEvent = vp.event;
+      audio.chime?.(true);
+      viewpointChipText = `VIEWPOINT REACHED · ${String(vp.event.viewpoint.name || 'VIEWPOINT').toUpperCase()}`;
+      viewpointChipTimer = 4;
+    }
+  }
+  if (viewpointChipTimer > 0) viewpointChipTimer -= dt;
+  // Roadside picture: gravel pads, signs and furniture for pull-outs
+  // in the streamed window (viewpointView.js).
+  viewpointView.update(
+    viewpointLayout(carS - 140, carS + 1100, road?.seed ?? seed, settings.location),
+    { road, terrain },
+  );
+
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
@@ -1261,6 +1308,24 @@ function frame() {
     }
     return `FOG AHEAD · IN ${Math.round(lastFogBank.distanceM)}m`;
   })() : null);
+  // Viewpoint chip: the arrival briefly; otherwise the named pull-out
+  // ahead with its distance, the invitation while alongside on the
+  // tarmac, and the rested place-name while pulled in.
+  ui.setViewpoint?.(started && !paused ? (() => {
+    if (viewpointChipTimer > 0 && viewpointChipText) return viewpointChipText;
+    if (!lastViewpoint) return null;
+    if (lastViewpoint.current) {
+      const name = String(lastViewpoint.current.name || 'VIEWPOINT').toUpperCase();
+      return lastViewpoint.pulledIn
+        ? `SCENIC VIEWPOINT · ${name}`
+        : `VIEWPOINT · ${name} — PULL IN & STOP`;
+    }
+    if (lastViewpoint.approaching) {
+      const name = String(lastViewpoint.approaching.viewpoint.name || 'VIEWPOINT').toUpperCase();
+      return `VIEWPOINT AHEAD · ${name} · IN ${Math.round(lastViewpoint.approaching.distanceM)}m`;
+    }
+    return null;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1308,6 +1373,9 @@ function frame() {
         speedZonesCompleted: speedZoneTracker.completed,
         roadwork: lastRoadwork,
         fogBank: lastFogBank,
+        viewpoint: lastViewpoint,
+        viewpointEvent: lastViewpointEvent,
+        viewpointsVisited: viewpointTracker.visited,
         fogDensityApplied: scene.fog?.density ?? null,
         wildlifeNearest: lastWildlife?.nearest || null,
         wildlifeFleeing: lastWildlife?.fleeing || 0,
