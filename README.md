@@ -166,6 +166,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   it allows while you're in it, and the assists ease off to that pace
   on their own. Pure logic (`fogSuitability`, `fogBankLayout`,
   `computeFogBank`) in `src/world/fogBanks.js` with unit tests.
+- **Potholes** — seeded crack-rimmed craters in the wheel tracks every
+  hundred metres or so: steer around them, or drop a wheel in at speed
+  for a thud, a jolt, a tug toward the hole and a scrub of speed
+  (`POTHOLE` chip). Autodrive and Autosteer step their lane clear of
+  the next crater ahead on their own. Pure logic (`potholeLayout`,
+  `computePothole`, `potholeAvoidance`, `createPotholeTracker`) in
+  `src/world/potholes.js` with unit tests.
 - **Railway level crossings** — seeded tracks cross the road every
   couple of kilometres with flashing signals, crossbucks and striped
   barriers: a freight train blows its horn, the bell rings and the

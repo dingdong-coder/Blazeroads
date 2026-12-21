@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { reflectorLayout } from './reflectors.js';
 import { puddleLayout } from './puddles.js';
+import { potholeLayout } from './potholes.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -346,6 +347,88 @@ export function createRoadMesh(road) {
     }
   }
 
+  // Potholes (potholes.js): jagged dark craters with a dusty cracked
+  // rim, instanced over the same rebuild window as the puddles. The
+  // layout comes from the road's own seed, so the hole the physics
+  // jolts on is the hole in the picture.
+  const POTHOLE_GEO = new THREE.CircleGeometry(1, 16);
+  {
+    // Jitter the perimeter so no two-scaled disc reads as a perfect
+    // ellipse — a crater, not a decal shape from a pool.
+    const pos = POTHOLE_GEO.attributes.position;
+    for (let i = 1; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i);
+      const r = Math.hypot(x, y);
+      if (r < 0.01) continue;
+      const k = 0.78 + 0.34 * (0.5 + 0.5 * Math.sin(i * 12.9898) * Math.sin(i * 3.7 + 1.3));
+      pos.setXY(i, x * k, y * k);
+    }
+    POTHOLE_GEO.rotateX(-Math.PI / 2); // lie flat: local x = across, z = along
+  }
+  const POTHOLE_CAP = 28;
+  const potholeRows = [
+    {
+      kind: 'rim',
+      mesh: new THREE.InstancedMesh(POTHOLE_GEO, new THREE.MeshStandardMaterial({
+        color: 0x6f6459, roughness: 0.95, metalness: 0.0,
+        transparent: true, opacity: 0.75, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      }), POTHOLE_CAP),
+    },
+    {
+      kind: 'crater',
+      mesh: new THREE.InstancedMesh(POTHOLE_GEO, new THREE.MeshStandardMaterial({
+        color: 0x161719, roughness: 1.0, metalness: 0.0,
+        transparent: true, opacity: 0.96, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      }), POTHOLE_CAP),
+    },
+  ];
+  for (const row of potholeRows) {
+    row.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    row.mesh.frustumCulled = false;
+    row.mesh.renderOrder = 2;
+    row.mesh.count = 0;
+    row.mesh.name = `potholes-${row.kind}`;
+    group.add(row.mesh);
+  }
+
+  function layoutPotholes(s0, s1) {
+    const counts = { rim: 0, crater: 0 };
+    const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+    for (const p of potholeLayout(s0, s1, (s) => currentRoad.widthAt(s), seed)) {
+      if (counts.crater >= POTHOLE_CAP) break;
+      const smp = currentRoad.sampleAt(p.sMid);
+      _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+      _studQ.setFromEuler(_studE);
+      // Dusty cracked rim first (wider, a touch lower)…
+      _studP.set(
+        smp.x + smp.rightX * p.lat,
+        smp.y + 0.07,
+        smp.z + smp.rightZ * p.lat,
+      );
+      _studS.set(p.latHalfM * 1.45, 1, Math.max(0.7, (p.lengthM / 2) * 1.35));
+      _studM.compose(_studP, _studQ, _studS);
+      for (const row of potholeRows) {
+        if (row.kind === 'rim') row.mesh.setMatrixAt(counts.rim++, _studM);
+      }
+      // …then the dark crater mouth itself.
+      _studP.set(
+        smp.x + smp.rightX * p.lat,
+        smp.y + 0.09,
+        smp.z + smp.rightZ * p.lat,
+      );
+      _studS.set(p.latHalfM, 1, Math.max(0.55, p.lengthM / 2));
+      _studM.compose(_studP, _studQ, _studS);
+      potholeRows[1].mesh.setMatrixAt(counts.crater++, _studM);
+    }
+    _studS.set(1, 1, 1);
+    for (const row of potholeRows) {
+      row.mesh.count = counts[row.kind];
+      row.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   let currentRoad = road;
   let lastS = Number.NEGATIVE_INFINITY;
 
@@ -358,6 +441,7 @@ export function createRoadMesh(road) {
     old2.dispose();
     layoutStuds(s0, s1);
     layoutPuddles(s0, s1);
+    layoutPotholes(s0, s1);
   }
 
   return {
@@ -388,6 +472,11 @@ export function createRoadMesh(road) {
         row.mesh.material.dispose();
         group.remove(row.mesh);
       }
+      for (const row of potholeRows) {
+        row.mesh.material.dispose();
+        group.remove(row.mesh);
+      }
+      POTHOLE_GEO.dispose();
       PUDDLE_GEO.dispose();
       STUD_GEO.dispose();
       group.remove(roadMesh, shoulderMesh);

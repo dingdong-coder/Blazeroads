@@ -146,6 +146,18 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //   patch, else {kind, strength, gripCut, dragAdd, depth, patch}; main
 //   folds gripCut/dragAdd into the dynamics surface on the road.
 
+// ---- Potholes (src/world/potholes.js, PURE; rendered in roadMesh.js) -------
+// potholeLayout(s0, s1, halfWidthAt, seed) → seeded per-bucket craters
+//   [{id, s0, s1, sMid, lat, latHalfM, lengthM, depth}] in the wheel tracks.
+// computePothole({s, lat, halfWidth, speed, seed, vehicleHalfWidth?}) →
+//   null off every crater, else {strength, severity, gripCut, dragAdd,
+//   side, patch}; main folds gripCut/dragAdd into the dynamics surface.
+// potholeAvoidance({s, lat, halfWidth, speed, seed, vehicleHalfWidth?}) →
+//   {laneOffsetM, patch, distanceM} | null: the lane a steering assist
+//   steps to so it clears the next crater ahead in its band.
+// createPotholeTracker() → {update(hit, speedMps) → event | null, reset(),
+//   hits, lastHit}: fires once per crater at pace, re-arms on exit/reset.
+
 // ---- Journey milestones (src/world/journey.js, PURE) -------------------------
 // placeNameFor(index, seed, biome?) → seeded name of the index-th 5 km
 //   stretch (adjacent stretches never share a name; offworld has its own

@@ -2,6 +2,21 @@
 
 ## Latest Changes
 
+- **Potholes**: the tarmac now shows its age — seeded crack-rimmed
+  craters crater the wheel tracks every hundred metres or so, dark
+  jagged mouths you can read from a distance, steer around, or hit.
+  Clipping one at speed drops a wheel in with a dull thud, a camera
+  jolt and a `POTHOLE · km/h` chip, tugs the car toward the hole,
+  scrubs speed in proportion to the impact, and sheds a little grip
+  and drag while you are in it, while rolling through slowly is just
+  a bump — and full Autodrive and Autosteer step their lane clear of
+  the next crater ahead instead of driving straight in, just as they
+  give roadworks room. The pure layout, severity and avoidance logic
+  lives in `src/world/potholes.js` (`potholeLayout`, `computePothole`,
+  `potholeAvoidance`, `createPotholeTracker`) with unit tests,
+  rendered as instanced rim-and-crater decals in
+  `src/world/roadMesh.js` and fed each step in `src/main.js`, with
+  still no damage or failing attached.
 - **Railway level crossings**: seeded tracks now cut across the road
   every couple of kilometres, with twin rails on a ballast bed,
   flashing-light signals and crossbucks on both approaches, and

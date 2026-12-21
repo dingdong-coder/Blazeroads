@@ -22,6 +22,7 @@ import { resolvePropCollision } from './vehicle/propCollision.js';
 import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js';
 import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
+import { computePothole, potholeAvoidance, createPotholeTracker } from './world/potholes.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
 import { computeCurveAdvisory } from './world/curveAdvisory.js';
@@ -276,6 +277,17 @@ let lastGust = null;
 // grip (aquaplaning at speed) and drag through the dynamics surface,
 // and drives the spray/audio/HUD while the tyres are in it.
 let lastPuddle = null;
+// Potholes (potholes.js): the crater under the car, if any — sheds a
+// little grip and drag through the dynamics surface while in it, and
+// the tracker fires once per crater at pace (thud + jolt + speed scrub
+// via the shared bump feedback; potholeHits counts them for debug).
+// The steering assists also step their lane clear of the next crater
+// ahead (lastPotholeAvoidance) instead of driving straight in.
+const potholeTracker = createPotholeTracker();
+let lastPothole = null;
+let potholeHits = 0;
+let lastPotholeHit = null;
+let lastPotholeAvoidance = null;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -424,6 +436,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastRumble = null;
   lastGust = null; // …nor keep shoving the car sideways after a reset
   lastPuddle = null; // …nor keep aquaplaning after a reset
+  lastPothole = null; // …nor keep rattling over the old crater
+  lastPotholeHit = null;
+  lastPotholeAvoidance = null;
+  potholeTracker.reset(); // …nor thud for landing in fresh tarmac
   lastCurveAdvisory = null; // …nor keep warning about the old bend
   wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
   lastWildlife = null;
@@ -767,6 +783,16 @@ function simStep(dt) {
   if (assistMode !== 'off' && lastRailCrossing.mustWait && lastRailCrossing.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRailCrossing.stopSpeedMps);
   }
+  // Potholes ahead: the steering assists step their lane clear of the
+  // next crater in their band (potholes.js finds the line), unless the
+  // roadworks lane offset already governs this stretch.
+  lastPotholeAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? potholeAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    })
+    : null;
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed: assistCruiseSpeed,
     traffic: traffic?.getAgents?.() || [],
@@ -780,7 +806,10 @@ function simStep(dt) {
     // through the cones.
     ...((assistMode === 'autodrive' || assistMode === 'autosteer')
       && lastRoadwork.laneActive && lastRoadwork.laneOffsetM != null
-      ? { laneOffset: lastRoadwork.laneOffsetM } : {}),
+      ? { laneOffset: lastRoadwork.laneOffsetM }
+      // …otherwise a crater ahead steers the assist around it (like the
+      // roadworks lane, an explicit lane pauses an overtake attempt).
+      : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM } : {}),
   } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -845,11 +874,21 @@ function simStep(dt) {
     vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
     kind: computePuddleKind({ precipitation: envSurface.precipitation, season: settings.season }),
   }) : null;
+  // Potholes: a seeded crater in the wheel tracks at the car's (s, lat)
+  // sheds a little grip and drags; entering one at pace fires the
+  // tracker's once-per-crater event (applied after the step below).
+  lastPothole = g.onRoad ? computePothole({
+    s: g.near.s, lat: g.near.lat, halfWidth: g.halfW,
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+  }) : null;
+  const potholeEvent = potholeTracker.update(lastPothole, vehicle.speed);
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
-      * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1),
+      * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
+      * (lastPothole ? 1 - lastPothole.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
-      + (lastPuddle ? lastPuddle.dragAdd : 0),
+      + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -873,6 +912,30 @@ function simStep(dt) {
   vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
   vehicle._puddleKind = lastPuddle ? lastPuddle.kind : null;
+
+  // Pothole strike: entering a crater at pace (potholes.js tracker)
+  // tugs the car toward the hole and scrubs speed in proportion to
+  // the impact, with the shared bump thud/jolt/chip naming it.
+  if (potholeEvent) {
+    const sev = potholeEvent.severity;
+    vehicle.speed -= Math.sign(vehicle.speed) * Math.abs(vehicle.speed) * 0.1 * sev;
+    vehicle.latSpeed = (vehicle.latSpeed || 0) + potholeEvent.side * 1.15 * sev;
+    const sy2 = Math.sin(vehicle.heading), cy2 = Math.cos(vehicle.heading);
+    vehicle.vx = vehicle.speed * -sy2 + vehicle.latSpeed * cy2;
+    vehicle.vz = vehicle.speed * -cy2 + vehicle.latSpeed * -sy2;
+    if (Array.isArray(vehicle.wheels)) {
+      const Rw2 = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+      for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw2;
+    }
+    potholeHits += 1;
+    lastPotholeHit = potholeEvent;
+    if (bumpCooldown <= 0) {
+      bumpCooldown = 0.5;
+      pendingBump = { ...potholeEvent, targetX: undefined };
+      lastBump = pendingBump;
+      bumps += 1;
+    }
+  }
 
   // Solid traffic: if the player's box now overlaps a traffic car, ease
   // the car out to just touching and cap/bleed its speed (collision.js)
@@ -1080,6 +1143,7 @@ function frame() {
     // Prop contacts (propCollision.js) carry targetX and name the prop;
     // traffic contacts keep the plain BUMP label.
     const bumpName = ev.kind === 'barrier' ? 'BARRIER'
+      : ev.kind === 'pothole' ? 'POTHOLE'
       : ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
       ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
@@ -1453,6 +1517,8 @@ function frame() {
         rumble: rumbleStrength, lastRumble,
         gust: lastGust, gusting: Boolean(lastGust?.gusting),
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
+        pothole: lastPothole, potholeHits, lastPotholeHit,
+        potholeAvoidance: lastPotholeAvoidance,
         ambience: lastAmbience,
         journey: lastJourney,
         journeyMilestones: journeyTracker.milestones,
