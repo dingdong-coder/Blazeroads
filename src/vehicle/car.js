@@ -228,10 +228,18 @@ export function createCar(paintHex = 0xb3392e) {
     tailMat.emissiveIntensity = on ? 3.2 : 0.7;
   }
 
-  function setHeadlights(on) {
-    const intensity = on ? HEADLIGHT_INTENSITY : 0;
-    for (const s of spotLights) s.intensity = intensity;
-    headLampMat.emissiveIntensity = on ? 4 : 0.25;
+  // `beam` (headlightBeam.js) optionally scales the dipped base profile:
+  // main beam is brighter, longer-reaching and narrower.
+  function setHeadlights(on, beam) {
+    const intensityScale = beam && Number.isFinite(beam.intensityScale) ? beam.intensityScale : 1;
+    const distanceScale = beam && Number.isFinite(beam.distanceScale) ? beam.distanceScale : 1;
+    const angleScale = beam && Number.isFinite(beam.angleScale) ? beam.angleScale : 1;
+    for (const s of spotLights) {
+      s.intensity = on ? HEADLIGHT_INTENSITY * intensityScale : 0;
+      s.distance = HEADLIGHT_DISTANCE * distanceScale;
+      s.angle = HEADLIGHT_ANGLE * angleScale;
+    }
+    headLampMat.emissiveIntensity = on ? (intensityScale >= 2 ? 6 : 4) : 0.25;
   }
 
   let clock = 0;

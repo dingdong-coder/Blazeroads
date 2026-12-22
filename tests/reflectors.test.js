@@ -77,6 +77,9 @@ test('reflectors: glow peaks after dark, lifts in murk and headlights, stays fai
   const litNoon = reflectorGlow({ timeOfDay: 'midday', weather: 'clear', headlightsOn: true });
   assert.ok(litNoon > noon && litNoon <= 1, 'headlights make studs flare, capped at 1');
   assert.equal(reflectorGlow({ timeOfDay: 'night', weather: 'cloudy', headlightsOn: true }), 1);
+  const mainSunrise = reflectorGlow({ timeOfDay: 'sunrise', weather: 'clear', headlightsOn: true, beamMode: 'main' });
+  const dippedSunrise = reflectorGlow({ timeOfDay: 'sunrise', weather: 'clear', headlightsOn: true, beamMode: 'dipped' });
+  assert.ok(mainSunrise > dippedSunrise, 'an effective main beam flares the studs harder than dipped');
   assert.ok(reflectorGlow({}) >= 0 && reflectorGlow({}) <= 1, 'unknown scene falls back sanely');
   assert.ok(reflectorGlow(null) >= 0 && reflectorGlow(null) <= 1);
 });

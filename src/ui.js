@@ -126,6 +126,7 @@ export function createUI(callbacks) {
   const railBadge = byId('rail-badge');
   const tunnelBadge = byId('tunnel-badge');
   const bridgeBadge = byId('bridge-badge');
+  const beamBadge = byId('beam-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -175,6 +176,7 @@ export function createUI(callbacks) {
     setRailCrossing,
     setTunnel,
     setBridge,
+    setBeam,
     showStart,
     hideStart,
     showPause,
@@ -962,6 +964,25 @@ export function createUI(callbacks) {
       lastBridgeText = t;
     }
     bridgeBadge.hidden = false;
+  }
+
+  // Headlight-beam notice: main shows the chosen setting briefly on a
+  // change and keeps "auto-dipped" up while main beam is dipped out for
+  // traffic (headlightBeam.js). Guarded writes, like setBridge.
+  let lastBeamText = null;
+  function setBeam(text) {
+    if (!beamBadge) return;
+    if (text == null || text === '') {
+      if (!beamBadge.hidden) beamBadge.hidden = true;
+      lastBeamText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBeamText) {
+      beamBadge.textContent = t;
+      lastBeamText = t;
+    }
+    beamBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

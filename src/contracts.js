@@ -98,7 +98,9 @@ export const BIOME_NAMES = ["hills", "offworld"];
 //
 // ---- Car model (src/vehicle/car.js, imports three) --------------------------
 // createCar(color?) → {
-//   group, setPaint(hex), setBrake(on), setHeadlights(on),
+//   group, setPaint(hex), setBrake(on), setHeadlights(on, beam?),
+//   // beam = headlightBeam.js profile {intensityScale, distanceScale,
+//   // angleScale} applied to the dipped base; omitted = the dipped base.
 //   headlightAnchors: [Object3D, Object3D], update(state, dt, surface)
 //   // update spins/steers wheels, body roll/pitch/suspension from state
 // }
@@ -131,6 +133,17 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // lampGlow({glow, distanceM, oncoming}) → 0..1 lamp-lens glow, readable
 //   beyond the beam range. main passes trafficGlow() into traffic.update().
 //
+// ---- Headlight beam (src/vehicle/headlightBeam.js, PURE) ---------------------
+// nextBeamMode(mode) → the H cycle off → dipped → main → off.
+// beamProfile(mode) → {intensityScale, distanceScale, angleScale, rangeM}:
+//   dipped is each model's base pool; main is ~2.1× brighter, ~1.9× the
+//   reach on a 0.62× narrower cone.
+// createBeamTracker() → {update({requestedMode, s, lat, agents,
+//   playerLength?}) → {requestedMode, mode, autoDipped, reason, ...}}:
+//   main auto-dips while an oncoming car is within engage range ahead
+//   (held until it clears the wider release range) or a same-direction
+//   leader in lane is closely followed; main then restores itself.
+
 // ---- Crosswind gusts (src/vehicle/windGust.js, PURE) -------------------------
 // computeWindGust({s, weather, season, location, vehicle, seed, speed}) →
 //   null in calm stretches, else {strength, signedStrength, windMps,

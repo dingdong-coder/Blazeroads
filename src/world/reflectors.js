@@ -14,10 +14,11 @@
 //     s = 0), so rebuilding the visible window never makes them swim;
 //     edge studs every REFLECTOR_SPACING_M, centre studs every other
 //     slot. lat follows the road's half-width at that s.
-//   reflectorGlow({ timeOfDay, weather, headlightsOn }) → 0..1
+//   reflectorGlow({ timeOfDay, weather, headlightsOn, beamMode }) → 0..1
 //     How brightly the studs should shine: full after dark, a murk
 //     lift under cloud or headlights, barely-there in clear daylight
-//     (where they read as plain pale studs in the asphalt).
+//     (where they read as plain pale studs in the asphalt). An effective
+//     main beam (headlightBeam.js) flares them harder still.
 
 export const REFLECTOR_SPACING_M = 12;
 export const CENTRE_STUD_EVERY = 2; // centre studs on every 2nd grid slot
@@ -39,6 +40,7 @@ export function reflectorGlow(opts = {}) {
   if (glow === undefined) glow = TIME_GLOW.midday;
   if (opts.weather === 'cloudy') glow += 0.15; // murk: the paint dims, studs must not
   if (opts.headlightsOn) glow += 0.25; // lit studs flare in your own beam
+  if (opts.beamMode === 'main') glow += 0.2; // main beam throws further down the corridor
   return clamp01(glow);
 }
 

@@ -42,6 +42,7 @@ import { computeTunnel, tunnelLayout, tunnelName, createTunnelTracker } from './
 import { createTunnels } from './world/tunnelView.js';
 import { computeBridge, bridgeLayout, bridgeName, createBridgeTracker, BRIDGE_WIND_GAIN } from './world/bridges.js';
 import { createBridges } from './world/bridgeView.js';
+import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -224,14 +225,15 @@ const tunnelView = createTunnels(scene);
 // window, persisted across world rebuilds like the other views.
 const bridgeView = createBridges(scene);
 function swapVehicle() {
-  const wasLights = headlightsOn;
+  const wasBeam = beamRequested;
   scene.remove(car.group);
   disposeObject(car.group);
   car = createCarMesh();
   car.group.rotation.order = 'YXZ';
   scene.add(car.group);
   car.update?.(vehicle, 0, { offroad: false, slope: 0 });
-  setHeadlights(wasLights);
+  beamRequested = wasBeam; // keep off/dipped/main across the swap
+  refreshBeam(true);
 }
 
 function buildWorld() {
@@ -489,6 +491,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastBridge = null; // …nor keep easing off for a span left behind
   lastBridgeEvent = null;
   bridgeTracker.reset(); // …nor count landing on a deck as crossing it
+  beamTracker.reset(); // …nor keep auto-dipping main beam for the old road's traffic
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -528,6 +531,15 @@ let started = false;
 let paused = false;
 let muted = false;
 let headlightsOn = false;
+// Headlight beam (headlightBeam.js): the driver's requested setting cycles
+// off → dipped → main on H; the tracker auto-dips main for traffic and the
+// effective profile is (re)applied to the car only when it changes.
+let beamRequested = 'off';
+let lastBeam = null;
+let appliedBeamKey = '';
+let beamChipTimer = 0;
+let beamChipText = null;
+const beamTracker = createBeamTracker();
 let assistMode = 'off'; // off | autodrive | autosteer | autospeed
 let cruiseSpeed = 23;
 let lockSteering = false;
@@ -576,8 +588,31 @@ function updateHeadlightDefault() {
   setHeadlights(dark);
 }
 function setHeadlights(on) {
-  headlightsOn = on;
-  car.setHeadlights?.(on);
+  beamRequested = on ? 'dipped' : 'off';
+  refreshBeam(true);
+}
+// Re-evaluate the effective beam against current traffic and apply it to
+// the car when the profile changed (or when forced, e.g. after a swap).
+function refreshBeam(force = false) {
+  const res = beamTracker.update({
+    requestedMode: beamRequested,
+    s: carS, lat: vehicle._lat || 0,
+    playerLength: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+    agents: traffic?.getAgents?.() || [],
+  });
+  lastBeam = res;
+  headlightsOn = res.mode !== 'off';
+  const key = `${res.mode}|${res.intensityScale}|${res.distanceScale}|${res.angleScale}`;
+  if (force || key !== appliedBeamKey) {
+    appliedBeamKey = key;
+    car.setHeadlights?.(headlightsOn, res);
+  }
+  return res;
+}
+function beamChipFor(res) {
+  if (!res || res.requestedMode === 'off') return 'LIGHTS OFF';
+  if (res.requestedMode === 'main') return res.autoDipped ? 'MAIN BEAM · AUTO-DIPPED' : 'MAIN BEAM';
+  return 'DIPPED BEAM';
 }
 
 function onAction(action) {
@@ -606,7 +641,13 @@ function onAction(action) {
       break;
     case 'cruiseUp': cruiseSpeed = clamp(cruiseSpeed + 2, 6, 45); break;
     case 'cruiseDown': cruiseSpeed = clamp(cruiseSpeed - 2, 6, 45); break;
-    case 'headlights': setHeadlights(!headlightsOn); break;
+    case 'headlights': {
+      beamRequested = nextBeamMode(beamRequested);
+      const res = refreshBeam(true);
+      beamChipText = beamChipFor(res);
+      beamChipTimer = 2.2;
+      break;
+    }
     case 'hideUI':
       hudVisible = !hudVisible;
       ui.setHUDVisible?.(hudVisible);
@@ -1176,6 +1217,11 @@ function frame() {
     s: carS, lat: vehicle._lat || 0,
     length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
   } : null, trafficGlowLevel);
+  // Headlight beam: re-evaluate against the fresh traffic snapshot so main
+  // beam auto-dips for an oncoming car (or a close leader) and restores
+  // itself once the road ahead clears (headlightBeam.js).
+  refreshBeam();
+  if (beamChipTimer > 0) beamChipTimer -= dt;
 
   // Wildlife: herds graze the verge, go alert as the car closes in, and
   // scatter clear of the road (wildlife.js) — a held horn bolts them early.
@@ -1427,6 +1473,7 @@ function frame() {
   // fittings by day (reflectors.js decides from scene + headlights).
   reflectorGlowLevel = computeReflectorGlow({
     timeOfDay: settings.timeOfDay, weather: settings.weather, headlightsOn,
+    beamMode: lastBeam?.mode || 'off',
   });
   roadMesh?.setReflectorGlow?.(reflectorGlowLevel);
   // Standing water follows the precipitation: rain pools, snow slushes,
@@ -1597,6 +1644,12 @@ function frame() {
   // Bridge chip: the named span ahead with its distance while
   // approaching, then the signed pace and metres to solid ground
   // while on deck (bridges.js).
+  // Beam chip: the chosen setting briefly on a change, and a persistent
+  // AUTO-DIPPED notice while main beam is dipped out for traffic.
+  ui.setBeam?.(started && !paused ? (() => {
+    if (lastBeam?.autoDipped) return 'MAIN BEAM · AUTO-DIPPED';
+    return beamChipTimer > 0 ? beamChipText : null;
+  })() : null);
   ui.setBridge?.(started && !paused && lastBridge?.bridge ? (() => {
     const conv = settings.units === 'mph' ? 0.621371 : 1;
     const unit = settings.units === 'mph' ? 'mph' : 'km/h';
@@ -1672,6 +1725,7 @@ function frame() {
         fogDensityApplied: scene.fog?.density ?? null,
         wildlifeNearest: lastWildlife?.nearest || null,
         wildlifeFleeing: lastWildlife?.fleeing || 0,
+        beam: lastBeam, beamRequested,
         reflectorGlow: reflectorGlowLevel,
         trafficGlow: trafficGlowLevel,
         trafficBeams: (traffic?.getAgents?.() || []).map((a) => a.beam || 0),

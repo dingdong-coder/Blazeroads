@@ -98,7 +98,7 @@ export function createModelCar(paintHex = 0xb3392e) {
     model = { root, wheels, bodyMat, tailMat, headMat, spots };
     group.remove(fallback.group);
     group.add(root);
-    if (api._lightsOn) api.setHeadlights(true);
+    if (api._lightsOn) api.setHeadlights(true, api._beam);
   }).catch((err) => {
     console.warn('[blazeroads] ferrari.glb failed to load, keeping procedural coupe:', err);
   });
@@ -116,12 +116,20 @@ export function createModelCar(paintHex = 0xb3392e) {
       fallback.setBrake?.(on);
       if (model?.tailMat) model.tailMat.emissiveIntensity = on ? 3.0 : 0.8;
     },
-    setHeadlights(on) {
+    setHeadlights(on, beam) {
       api._lightsOn = on;
-      fallback.setHeadlights?.(on);
+      api._beam = beam || null;
+      fallback.setHeadlights?.(on, beam);
       if (model) {
-        for (const s of model.spots) s.intensity = on ? 280 : 0;
-        if (model.headMat) model.headMat.emissiveIntensity = on ? 4 : 0.25;
+        const intensityScale = beam && Number.isFinite(beam.intensityScale) ? beam.intensityScale : 1;
+        const distanceScale = beam && Number.isFinite(beam.distanceScale) ? beam.distanceScale : 1;
+        const angleScale = beam && Number.isFinite(beam.angleScale) ? beam.angleScale : 1;
+        for (const s of model.spots) {
+          s.intensity = on ? 280 * intensityScale : 0;
+          s.distance = 130 * distanceScale;
+          s.angle = 0.42 * angleScale;
+        }
+        if (model.headMat) model.headMat.emissiveIntensity = on ? (intensityScale >= 2 ? 6 : 4) : 0.25;
       }
     },
     update(state, dt, surface) {

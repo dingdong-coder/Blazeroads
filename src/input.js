@@ -53,6 +53,7 @@ const PAD_EDGE_ACTIONS = {
   3: 'camera', // Y
   5: 'cruiseUp', // RB
   9: 'pause', // Start
+  10: 'headlights', // L3: cycle off → dipped → main (headlightBeam.js)
 };
 
 function clamp(v, lo, hi) {

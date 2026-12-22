@@ -2,6 +2,23 @@
 
 ## Latest Changes
 
+- **Main-beam headlights**: pressing `H` (or the gamepad's left stick)
+  now cycles the lamps through off, dipped and main beam instead of a
+  plain on/off toggle, so after dark the player can throw a brighter,
+  roughly twice-as-long beam down the road on a narrower cone and read
+  bends, verges and figures far ahead instead of guessing past the
+  dipped pool. Main beam looks after other drivers by auto-dipping
+  while an oncoming car is close ahead or a same-direction leader is
+  being followed closely, holding the dip until the road clears so it
+  never strobes, and a persistent `MAIN BEAM · AUTO-DIPPED` chip names
+  the dip while it lasts. The effective main beam also flares the
+  reflector studs harder, tunnel entries still switch dipped lamps on
+  automatically, and the chosen setting survives a vehicle swap. The
+  pure cycle, profile and auto-dip decision lives in
+  `src/vehicle/headlightBeam.js` (`nextBeamMode`, `beamProfile`,
+  `createBeamTracker`) with unit tests, and every vehicle model — the
+  GLB coupe, the procedural coupe, the bike and the coach — applies the
+  beam profile to its own spotlights through `setHeadlights(on, beam)`.
 - **Road bridges**: seeded spans now carry the road out over gorges
   every couple of kilometres instead of the road always hugging the
   ground — terrain carves a river gorge under each deck (deepest at

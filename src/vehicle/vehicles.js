@@ -154,9 +154,14 @@ export function createBike(paintHex = 0x0f766e) {
     headlightAnchors: [anchor],
     setPaint(hex) { paint.color.set(hex); },
     setBrake(on) { tailMat.emissiveIntensity = on ? 3.2 : 0.7; },
-    setHeadlights(on) {
-      spot.intensity = on ? 160 : 0;
-      lensMat.emissiveIntensity = on ? 4 : 0.3;
+    setHeadlights(on, beam) {
+      const intensityScale = beam && Number.isFinite(beam.intensityScale) ? beam.intensityScale : 1;
+      const distanceScale = beam && Number.isFinite(beam.distanceScale) ? beam.distanceScale : 1;
+      const angleScale = beam && Number.isFinite(beam.angleScale) ? beam.angleScale : 1;
+      spot.intensity = on ? 160 * intensityScale : 0;
+      spot.distance = 120 * distanceScale;
+      spot.angle = 0.42 * angleScale;
+      lensMat.emissiveIntensity = on ? (intensityScale >= 2 ? 6 : 4) : 0.3;
     },
     update(state, dt, surface) {
       dt = Math.min(Math.max(dt || 0, 0), 0.05);
@@ -258,9 +263,16 @@ export function createCoach(paintHex = 0x2b6cb0) {
     headlightAnchors: anchors,
     setPaint(hex) { paint.color.set(hex); },
     setBrake(on) { tailMat.emissiveIntensity = on ? 3.2 : 0.7; },
-    setHeadlights(on) {
-      for (const s of spots) s.intensity = on ? 220 : 0;
-      lensMat.emissiveIntensity = on ? 4 : 0.25;
+    setHeadlights(on, beam) {
+      const intensityScale = beam && Number.isFinite(beam.intensityScale) ? beam.intensityScale : 1;
+      const distanceScale = beam && Number.isFinite(beam.distanceScale) ? beam.distanceScale : 1;
+      const angleScale = beam && Number.isFinite(beam.angleScale) ? beam.angleScale : 1;
+      for (const s of spots) {
+        s.intensity = on ? 220 * intensityScale : 0;
+        s.distance = 120 * distanceScale;
+        s.angle = 0.42 * angleScale;
+      }
+      lensMat.emissiveIntensity = on ? (intensityScale >= 2 ? 6 : 4) : 0.25;
     },
     update(state, dt, surface) {
       dt = Math.min(Math.max(dt || 0, 0), 0.05);

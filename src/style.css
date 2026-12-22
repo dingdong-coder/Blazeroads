@@ -597,6 +597,17 @@ kbd {
   display: none;
 }
 
+.beam-badge {
+  background: rgba(254, 249, 195, 0.16);
+  border-color: rgba(254, 249, 195, 0.6);
+  color: #fef9c3;
+  font-weight: 700;
+}
+
+.beam-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;
