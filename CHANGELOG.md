@@ -2,6 +2,30 @@
 
 ## Latest Changes
 
+- **Road bridges**: seeded spans now carry the road out over gorges
+  every couple of kilometres instead of the road always hugging the
+  ground — terrain carves a river gorge under each deck (deepest at
+  midspan, shallowing to the abutments) with stone parapets, a coping
+  rail, a dark fascia beam, piers dropping to the gorge floor and a
+  river threading below, so new stretches of the drive gain height,
+  exposure and somewhere to look down. An amber `BRIDGE · SLOW`
+  advance board names the approach, the HUD names the bridge and its
+  distance while approaching (`BRIDGE AHEAD · KETTLE CREEK · IN 210m`)
+  and the signed pace plus metres to solid ground while on deck
+  (`ON BRIDGE · 60 km/h · LAND 85m`), full Autodrive, Autosteer and
+  cruise hold that signed pace (60/80 km/h) through on their own, and
+  crosswind gusts bite up to 2.4× harder at midspan where there is
+  nothing to shelter behind. Bridges never share deck with a tunnel
+  bore, trees, fences and houses keep clear of the spans exactly as
+  they keep clear of the bores, and driving off the deck simply rolls
+  you down into the gorge — still zen, still `R` back to the road.
+  The pure gorge profile, signed pace, exposure and crossing tracker
+  lives in `src/world/bridges.js` (`bridgeLayout`,
+  `computeBridge`, `bridgeDepthAt`, `createBridgeTracker`) with unit
+  tests, carved into the ground by `src/world/terrain.js`, kept clear
+  by `src/world/props.js`, rendered as parapeted decks, piers and
+  rivers in `src/world/bridgeView.js`, and fed each step in
+  `src/main.js`.
 - **Road tunnels**: seeded bores now take the road underground for a
   few hundred metres every couple of kilometres — a ribbed concrete
   tube following the road's curve under a stone portal with a rock

@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { createRNG } from './rng.js';
 import { tunnelLayout } from './tunnels.js';
+import { bridgeLayout } from './bridges.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -191,6 +192,17 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return tunnelLayout(s - pad, s + pad, sd)
       .some((t) => s >= t.s0 - pad && s <= t.s1 + pad);
+  }
+
+  // Bridges (bridges.js): no trees, rocks, fences or houses grow on a
+  // span either — the terrain falls away into the gorge there, so
+  // corridor props would float beside the deck or tumble where they
+  // should never have rooted. Layout seed matches main's (road.seed).
+  function onBridge(s, pad = 25) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return bridgeLayout(s - pad, s + pad, sd)
+      .some((b) => s >= b.s0 - pad && s <= b.s1 + pad);
   }
 
   const group = new THREE.Group();
@@ -463,7 +475,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
 
       const near = roadDistAndWidth(x, z);
       if (!near || near.dist < near.width + 5.5) continue;
-      if (near.dist < near.width + 9 && inTunnel(near.s)) continue;
+      if (near.dist < near.width + 9 && (inTunnel(near.s) || onBridge(near.s))) continue;
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -479,7 +491,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
 
       const near = roadDistAndWidth(x, z);
       if (!near || near.dist < near.width + 1.5) continue;
-      if (near.dist < near.width + 9 && inTunnel(near.s)) continue;
+      if (near.dist < near.width + 9 && (inTunnel(near.s) || onBridge(near.s))) continue;
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -686,7 +698,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12)) { // the bore replaces the fences through the hill
+      if (inTunnel(s, 12) || onBridge(s, 12)) { // the bore / bridge deck replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -783,7 +795,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     for (let bucket = minBucket; bucket <= maxBucket; bucket += 1) {
       const centreS = bucket * HOUSE_BUCKET_SIZE + 300;
       if (centreS < 0) continue; // before the road's first sample
-      if (inTunnel(centreS, 12)) continue; // nobody lives inside the bore
+      if (inTunnel(centreS, 12) || onBridge(centreS, 12)) continue; // nobody lives inside the bore or on a span
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

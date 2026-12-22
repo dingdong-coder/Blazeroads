@@ -586,6 +586,17 @@ kbd {
   display: none;
 }
 
+.bridge-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.bridge-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

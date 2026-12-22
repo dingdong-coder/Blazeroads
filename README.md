@@ -188,6 +188,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   and the assists hold that pace through on their own. Pure logic
   (`tunnelLayout`, `computeTunnel`, `createTunnelTracker`) in
   `src/world/tunnels.js` with unit tests.
+- **Road bridges** — seeded spans carry the road over river gorges
+  every couple of kilometres: stone parapets, piers, a river far
+  below, an amber advance board and a signed 60/80 km/h pace the
+  assists hold on their own, with crosswind gusts biting hardest at
+  midspan where there is nothing to shelter behind. Pure logic
+  (`bridgeLayout`, `computeBridge`, `bridgeDepthAt`) in
+  `src/world/bridges.js` with unit tests; the gorge itself is carved
+  into the terrain from the same layout.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

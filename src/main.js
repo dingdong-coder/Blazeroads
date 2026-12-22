@@ -40,6 +40,8 @@ import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './w
 import { createRailCrossings } from './world/railCrossingView.js';
 import { computeTunnel, tunnelLayout, tunnelName, createTunnelTracker } from './world/tunnels.js';
 import { createTunnels } from './world/tunnelView.js';
+import { computeBridge, bridgeLayout, bridgeName, createBridgeTracker, BRIDGE_WIND_GAIN } from './world/bridges.js';
+import { createBridges } from './world/bridgeView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -217,6 +219,10 @@ const railCrossingView = createRailCrossings(scene);
 // concrete bores with stone portals and ceiling lamps, persisted
 // across world rebuilds like the other views.
 const tunnelView = createTunnels(scene);
+// Bridge view (bridgeView.js over the pure bridges.js layout): stone
+// parapets, piers and a river for the gorge spans in the streamed
+// window, persisted across world rebuilds like the other views.
+const bridgeView = createBridges(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -345,6 +351,12 @@ const tunnelTracker = createTunnelTracker();
 let lastTunnel = null;
 let lastTunnelEvent = null;
 let tunnelDarkness = 0; // smoothed darkness driving exposure/IBL dimming
+// Road bridges (bridges.js): the seeded span at/near the car — its
+// signed pace caps the assists, its exposure amplifies crosswind
+// gusts on deck, and the tracker fires once per crossing on/off.
+const bridgeTracker = createBridgeTracker();
+let lastBridge = null;
+let lastBridgeEvent = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -474,6 +486,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastTunnelEvent = null;
   tunnelDarkness = 0;
   tunnelTracker.reset(); // …nor count landing in a bore as entering it
+  lastBridge = null; // …nor keep easing off for a span left behind
+  lastBridgeEvent = null;
+  bridgeTracker.reset(); // …nor count landing on a deck as crossing it
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -819,6 +834,18 @@ function simStep(dt) {
       if (tunnelEvent.kind === 'entered' && !headlightsOn) setHeadlights(true);
     }
   }
+  // Road bridges: every assist holds the span's signed pace while
+  // approaching or on deck (bridges.js) — a narrow deck over a drop
+  // earns some care; the manual driver gets the HUD warning, and the
+  // gust amplification below (exposure) does the shoving.
+  lastBridge = computeBridge({ s: carS, seed: road?.seed ?? seed });
+  if (assistMode !== 'off' && lastBridge.assistActive && lastBridge.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastBridge.recommendedMps);
+  }
+  {
+    const bridgeEvent = bridgeTracker.update(lastBridge);
+    if (bridgeEvent) lastBridgeEvent = bridgeEvent;
+  }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -900,6 +927,20 @@ function simStep(dt) {
     location: settings.location, vehicle: settings.vehicle,
     seed, speed: vehicle.speed,
   });
+  // On a bridge deck there is nothing to shelter behind: the same
+  // gust field bites harder the deeper into the span you are
+  // (bridges.js exposure), so the push grows midspan and eases off
+  // at the abutments. The chip/audio read the amplified strength.
+  if (lastGust && lastBridge?.inside && lastBridge.exposure > 0) {
+    const gain = 1 + lastBridge.exposure * BRIDGE_WIND_GAIN;
+    lastGust = {
+      ...lastGust,
+      windMps: lastGust.windMps * gain,
+      accelMps2: clamp(lastGust.accelMps2 * gain, -1.8, 1.8),
+      strength: clamp(lastGust.strength * (0.7 + 0.3 * gain), 0, 1),
+      gusting: lastGust.strength * (0.7 + 0.3 * gain) >= 0.45,
+    };
+  }
   // Standing water: a seeded puddle/slush patch in the wheel tracks at
   // the car's (s, lat) sheds grip — harder the faster you hit water —
   // and drags, so a patch is something to steer around or brace for.
@@ -1286,6 +1327,12 @@ function frame() {
     tunnelLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, location: settings.location },
   );
+  // Roadside picture: parapets, piers and rivers for bridge spans
+  // in the streamed window (bridgeView.js).
+  bridgeView.update(
+    bridgeLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, location: settings.location, season: settings.season, seed: road?.seed ?? seed },
+  );
   if (!started || paused) {
     // Keep the HUD/debug picture current on the frozen clock without
     // running the sim (main reads lastRailCrossing every frame).
@@ -1547,6 +1594,19 @@ function frame() {
     const name = String(tunnelName(lastTunnel.tunnel, settings.location)).toUpperCase();
     return `TUNNEL AHEAD · ${name} · IN ${Math.round(lastTunnel.distanceM)}m`;
   })() : null);
+  // Bridge chip: the named span ahead with its distance while
+  // approaching, then the signed pace and metres to solid ground
+  // while on deck (bridges.js).
+  ui.setBridge?.(started && !paused && lastBridge?.bridge ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastBridge.inside) {
+      const lim = Math.round((lastBridge.recommendedMps || 0) * 3.6 * conv);
+      return `ON BRIDGE · ${lim} ${unit} · LAND ${Math.round(lastBridge.exitDistanceM)}m`;
+    }
+    const name = String(bridgeName(lastBridge.bridge, settings.location)).toUpperCase();
+    return `BRIDGE AHEAD · ${name} · IN ${Math.round(lastBridge.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1603,6 +1663,9 @@ function frame() {
         tunnelEvent: lastTunnelEvent,
         tunnelsEntered: tunnelTracker.tunnelsEntered,
         tunnelDarkness,
+        bridge: lastBridge,
+        bridgeEvent: lastBridgeEvent,
+        bridgesCrossed: bridgeTracker.bridgesCrossed,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

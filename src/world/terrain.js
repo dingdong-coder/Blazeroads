@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import { createRNG, hashSeed } from './rng.js';
+import { bridgeDepthAt } from './bridges.js';
 
 const SEGMENTS = 20; // PlaneGeometry segments per chunk edge (21x21 verts)
 const MAX_BUILD_PER_UPDATE = 2; // time-sliced chunk streaming budget
@@ -529,10 +530,41 @@ export function createTerrain(options = {}) {
     // raw terrain by halfW+42; the blend itself flattens amplitude near
     // the road gradient-wise.
     const w = smoothstep(halfW + 3, halfW + 42, d);
-    if (w <= 0) return roadY + 0.02;
-    if (w >= 1) return base;
-    const roadH = roadY + 0.02;
-    return roadH + (base - roadH) * w;
+    let h;
+    if (w <= 0) h = roadY + 0.02;
+    else if (w >= 1) h = base;
+    else {
+      const roadH = roadY + 0.02;
+      h = roadH + (base - roadH) * w;
+    }
+
+    // Bridges (bridges.js): over a span the road leaves the ground —
+    // the corridor beside the deck falls away into a gorge whose
+    // floor is the bridge's depth profile at this s, reached over a
+    // short cliff just outside the parapet line, then fading back to
+    // the raw hillside far along the valley (by the guard distance
+    // the fade is complete, so the raw-terrain return stays seamless).
+    // The deck strip itself (|lat| within the corridor) is untouched,
+    // so the road mesh still sits on its ribbon; the view's piers and
+    // river read the same depth profile.
+    if (Number.isFinite(n.s)) {
+      let depthNow = 0;
+      try {
+        depthNow = bridgeDepthAt(n.s, road.seed ?? seedU32);
+      } catch {
+        depthNow = 0;
+      }
+      if (depthNow > 0.05) {
+        const cliff = smoothstep(halfW + 0.8, halfW + 8, d);
+        const farFade = 1 - smoothstep(48, 80, d);
+        const k = cliff * farFade;
+        if (k > 0) {
+          const gorgeFloor = roadY - depthNow + (base - roadY) * 0.12;
+          h += (gorgeFloor - h) * k;
+        }
+      }
+    }
+    return h;
   }
 
   function patchNoiseAt(x, z) {

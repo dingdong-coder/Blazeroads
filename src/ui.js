@@ -125,6 +125,7 @@ export function createUI(callbacks) {
   const viewpointBadge = byId('viewpoint-badge');
   const railBadge = byId('rail-badge');
   const tunnelBadge = byId('tunnel-badge');
+  const bridgeBadge = byId('bridge-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -173,6 +174,7 @@ export function createUI(callbacks) {
     setViewpoint,
     setRailCrossing,
     setTunnel,
+    setBridge,
     showStart,
     hideStart,
     showPause,
@@ -940,6 +942,26 @@ export function createUI(callbacks) {
       lastTunnelText = t;
     }
     tunnelBadge.hidden = false;
+  }
+
+  // Bridge notice: main shows the named span ahead with its distance,
+  // then the signed pace and the metres to solid ground while on deck
+  // (bridges.js). Guarded writes, like setTunnel — main calls this
+  // every frame.
+  let lastBridgeText = null;
+  function setBridge(text) {
+    if (!bridgeBadge) return;
+    if (text == null || text === '') {
+      if (!bridgeBadge.hidden) bridgeBadge.hidden = true;
+      lastBridgeText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBridgeText) {
+      bridgeBadge.textContent = t;
+      lastBridgeText = t;
+    }
+    bridgeBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

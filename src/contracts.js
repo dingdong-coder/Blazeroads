@@ -258,6 +258,28 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // renders bores/portals/lamps via tunnelView.js. props.js keeps
 // trees/rocks/fences/houses out of the bores.
 //
+// ---- Road bridges (src/world/bridges.js, PURE + view) -----------------------
+// bridgeLayout(s0, s1, seed) → seeded spans
+//   [{id, bucket, s0, s1, sMid, lengthM, name, offworldName, limitMps,
+//     side, depthM}] (one chance per 2200 m bucket, none in the first,
+//   never overlapping a tunnel bore; limitMps is the signed 60/80 pace).
+// computeBridge({s, seed}) → {bridge, phase:'approach'|'on'|null, inside,
+//   approaching, distanceM, exitDistanceM, progress, depthNowM, exposure,
+//   recommendedMps, assistActive}. depthNowM is the gorge depth under the
+//   car (0 at abutments, depthM midspan); exposure normalises it for wind.
+// bridgeDepthAt(s, seed) → instantaneous gorge depth; terrain.js carves
+//   the gorge to it beside the deck (cliff just outside the parapet,
+//   fading to raw terrain by the 80 m guard).
+// createBridgeTracker() → {update(result) → {kind:'crossed-on'|'crossed-off',
+//   bridge}|null, reset(), bridgesCrossed, lastEvent}. reset() re-arms
+//   silently so a teleport landing is not a crossing.
+// bridgeName(bridge, location) → the biome's display name.
+// main caps assist cruise to recommendedMps while assistActive, shows
+// ui.setBridge (approach: name+distance; on deck: pace+metres to land),
+// amplifies crosswind gusts on deck by 1 + exposure·BRIDGE_WIND_GAIN,
+// renders parapets/piers/rivers via bridgeView.js, and props.js keeps
+// trees/rocks/fences/houses off the spans (as with tunnels).
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),
