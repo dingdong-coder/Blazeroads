@@ -12,6 +12,9 @@ function clamp01(v) {
 export function createAudio() {
   let ctx = null;
   let master = null;
+  let tunnelFilter = null; // master -> tunnelFilter -> destination (tunnels.js muffle)
+  let pendingTunnelDepth = 0;
+  let lastTunnelFreq = -1;
   let engineFilter = null;
   let engineGain = null;
   let oscSaw = null;
@@ -253,7 +256,16 @@ export function createAudio() {
       master = ctx.createGain();
       master.gain.value = muted ? 0 : vols.master;
       lastMaster = master.gain.value;
-      master.connect(ctx.destination);
+      // Tunnel muffle sits on the master bus: open (18 kHz) in daylight,
+      // closing toward 650 Hz deep in a bore so engine, wind and tyre
+      // all go quiet and enclosed at once (setTunnel drives it).
+      tunnelFilter = ctx.createBiquadFilter();
+      tunnelFilter.type = 'lowpass';
+      tunnelFilter.Q.value = 0.4;
+      tunnelFilter.frequency.value = tunnelFreqFor(pendingTunnelDepth);
+      lastTunnelFreq = tunnelFilter.frequency.value;
+      master.connect(tunnelFilter);
+      tunnelFilter.connect(ctx.destination);
 
       // Engine: saw + sub-octave square -> lowpass -> engineGain.
       engineFilter = ctx.createBiquadFilter();
@@ -661,6 +673,26 @@ export function createAudio() {
     applyRumble();
   }
 
+  // Tunnel depth 0..1 (tunnels.js): how enclosed the bore is around the
+  // car right now (its portal-lip envelope). Drives the master-bus
+  // lowpass so the whole soundstage muffles inside a tunnel and opens
+  // back up toward daylight at the exit. Safe before unlock(): the
+  // depth is remembered and seeds the filter when the graph is built.
+  function tunnelFreqFor(depth) {
+    const d = clamp01(depth);
+    return Math.exp(Math.log(18000) + (Math.log(650) - Math.log(18000)) * d);
+  }
+  function setTunnel(depth) {
+    if (disposed) return;
+    pendingTunnelDepth = clamp01(depth);
+    if (!ctx || !tunnelFilter) return;
+    const target = tunnelFreqFor(pendingTunnelDepth);
+    if (Math.abs(target - lastTunnelFreq) > 20) {
+      tunnelFilter.frequency.setTargetAtTime(target, ctx.currentTime, 0.09);
+      lastTunnelFreq = target;
+    }
+  }
+
   // Level-crossing state (railCrossings.js computeRailCrossing):
   // { bell, lampA, trainLevel, horn } or null for open road. The bell
   // strikes on each lamp alternation while the barriers work; the
@@ -849,7 +881,7 @@ export function createAudio() {
         if (p && typeof p.catch === 'function') p.catch(() => {});
       } catch (e) { /* already closed */ }
     }
-    ctx = master = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
+    ctx = master = tunnelFilter = engineFilter = engineGain = oscSaw = oscSub = subGain = null;
     windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
     passSrc = passFilter = passGain = null;
     hornOscA = hornOscB = hornGain = null;
@@ -858,5 +890,5 @@ export function createAudio() {
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, setRailCrossing, chime, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
 }

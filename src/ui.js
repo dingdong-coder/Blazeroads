@@ -124,6 +124,7 @@ export function createUI(callbacks) {
   const fogBadge = byId('fog-badge');
   const viewpointBadge = byId('viewpoint-badge');
   const railBadge = byId('rail-badge');
+  const tunnelBadge = byId('tunnel-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -171,6 +172,7 @@ export function createUI(callbacks) {
     setFog,
     setViewpoint,
     setRailCrossing,
+    setTunnel,
     showStart,
     hideStart,
     showPause,
@@ -918,6 +920,26 @@ export function createUI(callbacks) {
       lastRailText = t;
     }
     railBadge.hidden = false;
+  }
+
+  // Tunnel notice: main shows the named bore ahead with its distance,
+  // then the signed pace and the metres to daylight while inside it
+  // (tunnels.js). Guarded writes, like setRailCrossing — main calls
+  // this every frame.
+  let lastTunnelText = null;
+  function setTunnel(text) {
+    if (!tunnelBadge) return;
+    if (text == null || text === '') {
+      if (!tunnelBadge.hidden) tunnelBadge.hidden = true;
+      lastTunnelText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastTunnelText) {
+      tunnelBadge.textContent = t;
+      lastTunnelText = t;
+    }
+    tunnelBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

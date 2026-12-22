@@ -38,6 +38,8 @@ import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
 import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
 import { createRailCrossings } from './world/railCrossingView.js';
+import { computeTunnel, tunnelLayout, tunnelName, createTunnelTracker } from './world/tunnels.js';
+import { createTunnels } from './world/tunnelView.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -211,6 +213,10 @@ const viewpointView = createViewpoints(scene);
 // railCrossings.js timetable): tracks, signals, barriers and trains,
 // persisted across world rebuilds like the other views.
 const railCrossingView = createRailCrossings(scene);
+// Tunnel view (tunnelView.js over the pure tunnels.js layout): ribbed
+// concrete bores with stone portals and ceiling lamps, persisted
+// across world rebuilds like the other views.
+const tunnelView = createTunnels(scene);
 function swapVehicle() {
   const wasLights = headlightsOn;
   scene.remove(car.group);
@@ -331,6 +337,14 @@ let lastViewpointEvent = null;
 // a train never jumps while you are away).
 let railClockS = 0;
 let lastRailCrossing = null;
+// Road tunnels (tunnels.js): the seeded bore at/near the car — its
+// signed pace caps the assists, its portal-lip depth muffles the
+// audio and dims the light, and the tracker fires once per entry
+// (headlights on) and exit.
+const tunnelTracker = createTunnelTracker();
+let lastTunnel = null;
+let lastTunnelEvent = null;
+let tunnelDarkness = 0; // smoothed darkness driving exposure/IBL dimming
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -456,6 +470,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastViewpointEvent = null;
   viewpointTracker.rearm?.();
   lastRailCrossing = null; // …nor keep waiting at the old crossing's barriers
+  lastTunnel = null; // …nor keep muffling and dimming for the old bore
+  lastTunnelEvent = null;
+  tunnelDarkness = 0;
+  tunnelTracker.reset(); // …nor count landing in a bore as entering it
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
   overtakingForHud = false;
@@ -782,6 +800,24 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastRailCrossing.mustWait && lastRailCrossing.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRailCrossing.stopSpeedMps);
+  }
+  // Road tunnels: every assist holds the bore's signed pace while
+  // approaching or inside it (tunnels.js); the manual driver gets
+  // the HUD warning. Crossing a portal fires the tracker once —
+  // entering turns the headlights on, since the ceiling lamps are
+  // company, not light enough to drive by alone.
+  lastTunnel = computeTunnel({
+    s: carS, seed: road?.seed ?? seed, timeOfDay: settings.timeOfDay,
+  });
+  if (assistMode !== 'off' && lastTunnel.assistActive && lastTunnel.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastTunnel.recommendedMps);
+  }
+  {
+    const tunnelEvent = tunnelTracker.update(lastTunnel);
+    if (tunnelEvent) {
+      lastTunnelEvent = tunnelEvent;
+      if (tunnelEvent.kind === 'entered' && !headlightsOn) setHeadlights(true);
+    }
   }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
@@ -1244,6 +1280,12 @@ function frame() {
     crossingLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, timeS: railClockS },
   );
+  // Roadside picture: ribbed bores, stone portals and ceiling lamps
+  // for tunnels in the streamed window (tunnelView.js).
+  tunnelView.update(
+    tunnelLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, location: settings.location },
+  );
   if (!started || paused) {
     // Keep the HUD/debug picture current on the frozen clock without
     // running the sim (main reads lastRailCrossing every frame).
@@ -1330,6 +1372,9 @@ function frame() {
   // Crossing bell, horn and passing rumble fade with the train's
   // distance (railCrossings.js decides); silent while paused.
   audio.setRailCrossing?.(started && !paused ? lastRailCrossing : null);
+  // Tunnel muffle: the master-bus lowpass closes over the portal lip
+  // and opens again at the exit (tunnels.js depth envelope).
+  audio.setTunnel?.(started && !paused ? (lastTunnel?.depth || 0) : 0);
 
   // Reflector studs: bright rows tracing the corridor after dark, pale
   // fittings by day (reflectors.js decides from scene + headlights).
@@ -1343,9 +1388,16 @@ function frame() {
     precipitation: environment.getSurface?.().precipitation, season: settings.season,
   }));
 
-  // HDRI ambience by time/weather + drifting water normals
+  // HDRI ambience by time/weather + drifting water normals. Inside a
+  // tunnel the sky's contribution falls away with the portal-lip
+  // darkness envelope (tunnels.js) and the exposure drops with it,
+  // so the bore reads as shade lit by its own lamps and your beams.
+  tunnelDarkness += (((started && !paused) ? (lastTunnel?.darkness || 0) : 0) - tunnelDarkness)
+    * (dt > 0 ? 1 - Math.exp(-2.5 * dt) : 0);
+  if (tunnelDarkness < 0.001) tunnelDarkness = 0;
   const envBase = { sunrise: 0.5, midday: 0.95, sunset: 0.38, night: 0.07 }[settings.timeOfDay] ?? 0.9;
-  scene.environmentIntensity = envBase * (settings.weather === 'cloudy' ? 0.55 : 1);
+  scene.environmentIntensity = envBase * (settings.weather === 'cloudy' ? 0.55 : 1) * (1 - 0.85 * tunnelDarkness);
+  renderer.toneMappingExposure = 1.05 * (1 - 0.45 * tunnelDarkness);
   const waterNor = terrain.water?.material?.normalMap;
   if (waterNor) {
     const t = performance.now() / 1000;
@@ -1482,6 +1534,19 @@ function frame() {
     }
     return `LEVEL CROSSING AHEAD · IN ${Math.round(rc.distanceM)}m`;
   })() : null);
+  // Tunnel chip: the named bore ahead with its distance while
+  // approaching, then the signed pace and the metres to daylight
+  // while inside (tunnels.js).
+  ui.setTunnel?.(started && !paused && lastTunnel?.tunnel ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const lim = Math.round((lastTunnel.recommendedMps || 0) * 3.6 * conv);
+    if (lastTunnel.inside) {
+      return `IN TUNNEL · ${lim} ${unit} · EXIT ${Math.round(lastTunnel.exitDistanceM)}m`;
+    }
+    const name = String(tunnelName(lastTunnel.tunnel, settings.location)).toUpperCase();
+    return `TUNNEL AHEAD · ${name} · IN ${Math.round(lastTunnel.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1534,6 +1599,10 @@ function frame() {
         viewpoint: lastViewpoint,
         viewpointEvent: lastViewpointEvent,
         railCrossing: lastRailCrossing,
+        tunnel: lastTunnel,
+        tunnelEvent: lastTunnelEvent,
+        tunnelsEntered: tunnelTracker.tunnelsEntered,
+        tunnelDarkness,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

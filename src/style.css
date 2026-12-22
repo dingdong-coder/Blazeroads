@@ -575,6 +575,17 @@ kbd {
   display: none;
 }
 
+.tunnel-badge {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fde047;
+  font-weight: 700;
+}
+
+.tunnel-badge[hidden] {
+  display: none;
+}
+
 /* Bottom-left dock: panels above the tab bar ------------------------------ */
 .dock {
   position: absolute;

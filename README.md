@@ -180,6 +180,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   until it rumbles through and the road opens again. Pure logic
   (`crossingLayout`, `trainStateAt`, `computeRailCrossing`) in
   `src/world/railCrossings.js` with unit tests.
+- **Road tunnels** — seeded ribbed bores under stone portals every
+  couple of kilometres: ceiling lamps, amber wall guides, the
+  soundscape muffled into enclosure, headlights switching on at the
+  portal and daylight falling away until the exit arch opens bright
+  ahead. The HUD names the tunnel and its signed pace (60/80 km/h),
+  and the assists hold that pace through on their own. Pure logic
+  (`tunnelLayout`, `computeTunnel`, `createTunnelTracker`) in
+  `src/world/tunnels.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

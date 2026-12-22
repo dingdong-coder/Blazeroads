@@ -238,6 +238,26 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // and stopped), shows ui.setViewpoint, and renders pads/signs/
 // furniture via viewpointView.js.
 //
+// ---- Road tunnels (src/world/tunnels.js, PURE + view) ----------------------
+// tunnelLayout(s0, s1, seed) → seeded bores
+//   [{id, bucket, s0, s1, sMid, lengthM, name, offworldName, limitMps, side}]
+//   (one chance per 2400 m bucket, none in the first, never overlapping;
+//   limitMps is the signed 60/80 km/h pace).
+// computeTunnel({s, seed, timeOfDay?}) → {tunnel, phase:'approach'|'inside'|null,
+//   inside, approaching, distanceM, exitDistanceM, progress, depth,
+//   darkness, recommendedMps, assistActive}. depth ramps over the
+//   portal lips (TUNNEL_EDGE_M); darkness scales it by hour.
+// createTunnelTracker() → { update(result) → {kind:'entered'|'exited', tunnel}|null,
+//   reset(), tunnelsEntered, lastEvent }. reset() re-arms silently so a
+//   teleport landing is not an entry.
+// tunnelName(tunnel, location) → the biome's display name.
+// main caps assist cruise to recommendedMps while assistActive, shows
+// ui.setTunnel (approach: name+distance; inside: pace+exit metres),
+// turns headlights on at entry, muffles the master bus via
+// audio.setTunnel(depth), dims exposure/IBL by smoothed darkness, and
+// renders bores/portals/lamps via tunnelView.js. props.js keeps
+// trees/rocks/fences/houses out of the bores.
+//
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

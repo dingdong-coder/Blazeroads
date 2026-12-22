@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Road tunnels**: seeded bores now take the road underground for a
+  few hundred metres every couple of kilometres — a ribbed concrete
+  tube following the road's curve under a stone portal with a rock
+  cap, the tunnel's name board over the arch and an advance
+  `TUNNEL · LIGHTS ON` board before it, so a long drive gains places
+  where the sky runs out: ceiling lamps strobe past, amber wall
+  guides trace the bore, headlights switch themselves on at the
+  portal, the whole soundscape muffles into enclosure and the
+  daylight falls away (most at noon, least at midnight) before the
+  exit arch opens bright at the far end. The HUD names the bore and
+  its distance while approaching (`TUNNEL AHEAD · KETTLE RIDGE · IN
+  210m`) and the signed pace and metres to daylight while inside
+  (`IN TUNNEL · 60 km/h · EXIT 140m`), and full Autodrive, Autosteer
+  and cruise hold that signed pace through on their own. The pure
+  layout, portal-lip envelope and entry/exit tracker lives in
+  `src/world/tunnels.js` (`tunnelLayout`, `computeTunnel`,
+  `tunnelName`, `createTunnelTracker`) with unit tests, rendered as
+  ribbed tubes, portals and lamps in `src/world/tunnelView.js`,
+  sounded by a master-bus muffle in `src/audio.js`, kept clear of
+  trees, fences and houses by `src/world/props.js`, and fed each
+  step in `src/main.js`.
 - **Potholes**: the tarmac now shows its age — seeded crack-rimmed
   craters crater the wheel tracks every hundred metres or so, dark
   jagged mouths you can read from a distance, steer around, or hit.
