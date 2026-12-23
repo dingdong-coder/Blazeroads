@@ -211,6 +211,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   barrel in over the pace and they simply wait at the kerb. Pure
   logic (`villageLayout`, `computeVillage`, `createVillageTracker`)
   in `src/world/villages.js` with unit tests.
+- **Loose gravel stretches** — seeded stretches every few kilometres
+  where the tarmac gives out across the full road width: vague
+  steering, speed scrubbed by rolling resistance, a dust plume off
+  the tyres and a signed pace (named on the HUD with the metres of
+  stone to cross) that the assists hold on their own. Snow buries
+  them, winter packs them down. Pure logic (`gravelSuitability`,
+  `gravelLayout`, `computeGravel`) in `src/world/gravel.js` with
+  unit tests.
 - **Black ice** — cold clear mornings freeze glazed patches into the
   wheel tracks (winter strongest, shoulder-season dawns sparser, decks
   freezing first): a pale sky-reflecting sheen that sheds over half the

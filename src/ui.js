@@ -130,6 +130,7 @@ export function createUI(callbacks) {
   const landmarkBadge = byId('landmark-badge');
   const villageBadge = byId('village-badge');
   const blackIceBadge = byId('blackice-badge');
+  const gravelBadge = byId('gravel-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -170,6 +171,7 @@ export function createUI(callbacks) {
     setGust,
     setPuddle,
     setBlackIce,
+    setGravel,
     setJourney,
     setCurve,
     setWildlife,
@@ -795,6 +797,25 @@ export function createUI(callbacks) {
       lastBlackIceText = t;
     }
     blackIceBadge.hidden = false;
+  }
+
+  // Loose-gravel indicator: main shows it while the car is on a gravel
+  // stretch with the pace to aim for, and names the next stretch ahead
+  // otherwise (gravel.js). Guarded writes, like setBlackIce.
+  let lastGravelText = null;
+  function setGravel(text) {
+    if (!gravelBadge) return;
+    if (text == null || text === '') {
+      if (!gravelBadge.hidden) gravelBadge.hidden = true;
+      lastGravelText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastGravelText) {
+      gravelBadge.textContent = t;
+      lastGravelText = t;
+    }
+    gravelBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

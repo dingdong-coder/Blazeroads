@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Loose gravel stretches**: the tarmac now gives out entirely on seeded
+  stretches every few kilometres — a few hundred metres where the seal
+  crumbles away across the full width of the road (trimmed, never laid,
+  where a tunnel bore, a bridge deck or a village keeps its paved
+  surface), so a long drive gains a surface to read instead of only
+  bends: the steering goes vague as the loose stone sheds up to 38% of
+  grip at a deep stretch's heart, rolling resistance scrubs speed like
+  soft ground, a tan dust plume boils off the tyres, and the engine
+  note turns gritty off the stone. The HUD names the next stretch ahead
+  (`GRAVEL AHEAD · IN 210m`) and the pace to aim for plus the metres of
+  stone still to cross while on it (`ON GRAVEL · AIM 45 km/h · TARMAC
+  85m`), the curve advisory asks for slower corners on the loose, and
+  full Autodrive, Autosteer and cruise hold the stretch's pace on their
+  own. Falling snow buries the stretches and winter packs them down to
+  a gentler looseness, while rain makes mud of the top dressing. The
+  pure layout, edge envelope, grip/drag and pace logic lives in
+  `src/world/gravel.js` (`gravelSuitability`, `gravelLayout`,
+  `computeGravel`) with unit tests, rendered as a photo-textured gravel
+  ribbon following the road's curve in `src/world/roadMesh.js`, fed
+  each step in `src/main.js`, and thrown up as dust by
+  `src/vehicle/spray.js`.
 - **Black ice**: cold clear mornings now freeze into glazed patches instead
   of leaving the grippiest driving in the game — seeded wide sheens lie in
   the wheel tracks on clear winter days (strongest at dawn, sparser on

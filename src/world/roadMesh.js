@@ -8,6 +8,7 @@ import { reflectorLayout } from './reflectors.js';
 import { puddleLayout } from './puddles.js';
 import { potholeLayout } from './potholes.js';
 import { blackIceLayout } from './blackIce.js';
+import { gravelLayout } from './gravel.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -399,6 +400,89 @@ export function createRoadMesh(road) {
     iceMesh.instanceMatrix.needsUpdate = true;
   }
 
+  // Loose gravel stretches (gravel.js): where the seal gives out the
+  // road loses its asphalt markings and runs as packed stone across
+  // the full width. One ribbon mesh, its geometry rebuilt with the
+  // road window: a row every 5 m along each stretch in the window
+  // (clipped to it), following the road's curve and slope like the
+  // tarmac ribbon itself, textured with the shoulder gravel photo at
+  // the same tiling so loose stone reads as loose stone. The layout
+  // comes from the road's own seed with the scene suitability, so the
+  // dusty surface the physics loosens on is the surface in the picture.
+  const gravelMat = new THREE.MeshStandardMaterial({
+    color: 0xbfae94, roughness: 1, metalness: 0,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  loadPbrSet(gravelMat, {
+    diff: TEX.gravelDiff,
+    nor: TEX.gravelNor,
+    arm: TEX.gravelArm,
+  });
+  const gravelMesh = new THREE.Mesh(new THREE.BufferGeometry(), gravelMat);
+  gravelMesh.frustumCulled = false;
+  gravelMesh.receiveShadow = true;
+  gravelMesh.renderOrder = 1;
+  gravelMesh.name = 'gravel-stretches';
+  group.add(gravelMesh);
+  let gravelSuitabilityLevel = null;
+  function setGravelSuitability(suitability) {
+    const k = Number.isFinite(suitability) ? Math.max(0, Math.min(1, suitability)) : 0;
+    if (k === gravelSuitabilityLevel) return;
+    gravelSuitabilityLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new surface
+  }
+
+  function layoutGravel(s0, s1) {
+    const old = gravelMesh.geometry;
+    if (!(gravelSuitabilityLevel > 0)) {
+      gravelMesh.geometry = new THREE.BufferGeometry();
+      old.dispose();
+      return;
+    }
+    const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+    const stretches = gravelLayout(s0, s1, seed);
+    const step = 5;
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+    let rowBase = 0;
+    for (const p of stretches) {
+      const a = Math.max(s0, p.s0);
+      const b = Math.min(s1, p.s1);
+      if (b - a < step) continue;
+      const rows = Math.max(2, Math.ceil((b - a) / step) + 1);
+      for (let i = 0; i < rows; i++) {
+        const s = Math.min(b, a + i * step);
+        const smp = currentRoad.sampleAt(s);
+        const hw = currentRoad.widthAt(s) + 0.15;
+        _dir.set(smp.dirX, smp.slope || 0, smp.dirZ).normalize();
+        _right.set(smp.rightX, 0, smp.rightZ);
+        _n.crossVectors(_right, _dir).normalize();
+        if (_n.y < 0) _n.negate();
+        const y = smp.y + 0.09;
+        positions.push(
+          smp.x - smp.rightX * hw, y, smp.z - smp.rightZ * hw,
+          smp.x + smp.rightX * hw, y, smp.z + smp.rightZ * hw,
+        );
+        normals.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
+        uvs.push(0, s / 1.6, 1, s / 1.6); // same tiling as the gravel shoulder
+        if (i > 0) {
+          const q = rowBase + (i - 1) * 2;
+          indices.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
+        }
+      }
+      rowBase += rows * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    gravelMesh.geometry = geo;
+    old.dispose();
+  }
+
   // Potholes (potholes.js): jagged dark craters with a dusty cracked
   // rim, instanced over the same rebuild window as the puddles. The
   // layout comes from the road's own seed, so the hole the physics
@@ -495,6 +579,7 @@ export function createRoadMesh(road) {
     layoutPuddles(s0, s1);
     layoutBlackIce(s0, s1);
     layoutPotholes(s0, s1);
+    layoutGravel(s0, s1);
   }
 
   return {
@@ -502,6 +587,7 @@ export function createRoadMesh(road) {
     setReflectorGlow,
     setPuddleKind,
     setBlackIceSuitability,
+    setGravelSuitability,
     update(focusS) {
       if (focusS - lastS > 25 || focusS < lastS - 25 || !Number.isFinite(lastS)) {
         lastS = focusS;
@@ -532,6 +618,10 @@ export function createRoadMesh(road) {
       }
       iceMesh.material.dispose();
       group.remove(iceMesh);
+      gravelMesh.geometry.dispose();
+      gravelMat.map?.dispose();
+      gravelMat.dispose();
+      group.remove(gravelMesh);
       POTHOLE_GEO.dispose();
       PUDDLE_GEO.dispose();
       STUD_GEO.dispose();

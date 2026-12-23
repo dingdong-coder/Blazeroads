@@ -9,6 +9,7 @@
 //   in water                → 'water'  (bright rooster tail, all wheels)
 //   off-road, winter        → 'snow'   (soft powder plume)
 //   off-road, other seasons → 'dust'
+//   on a loose gravel stretch → 'dust' (tarmac gone: stone plume at pace)
 //   wet road (rain)         → 'spray'  (fine mist off the rear tyres)
 //   wintry road             → 'snow'   (slush, gentler)
 //   dry road, wheelspin or a slide (handbrake slides included)
@@ -21,8 +22,8 @@
 //
 //   input: { speed, latSpeed?, handbrake?, throttle?,
 //            wheels?: [{ slipRatio?, alpha? }], slipRatio?,
-//            onRoad?, inWater?, precipitation?: 'rain'|'snow'|'none',
-//            season? }
+//            onRoad?, inWater?, gravel?: 0..1 loose-stone strength,
+//            precipitation?: 'rain'|'snow'|'none', season? }
 // → null or { kind, strength (0..1), ratePerSec, sizeM, lifeS,
 //             kickMps, riseMps, emitters: 'all'|'rear' }
 
@@ -94,6 +95,13 @@ export function computeSpray(input = {}) {
   } else if (!onRoad) {
     kind = winter ? 'snow' : 'dust';
     strength = 0.2 + 0.8 * smoothstep(3, 18, speed);
+  } else if (finiteOr(input.gravel, 0) > 0.05) {
+    // On the road but off the tarmac: loose stone boils up behind the
+    // tyres exactly as it does across a field — a tan dust plume that
+    // builds with pace and with how deep-loose the stretch sits.
+    kind = 'dust';
+    strength = clamp(finiteOr(input.gravel, 0), 0, 1)
+      * (0.3 + 0.7 * smoothstep(3, 18, speed));
   } else if (precip === 'rain') {
     kind = 'spray';
     strength = 0.75 * smoothstep(7, 26, speed);

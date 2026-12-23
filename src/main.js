@@ -24,6 +24,7 @@ import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { computePothole, potholeAvoidance, createPotholeTracker } from './world/potholes.js';
 import { computeBlackIce, blackIceSuitability as computeBlackIceSuitability, nextBlackIce, blackIceAvoidance } from './world/blackIce.js';
+import { computeGravel, gravelSuitability as computeGravelSuitability } from './world/gravel.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
 import { computeCurveAdvisory } from './world/curveAdvisory.js';
@@ -311,6 +312,11 @@ let lastPuddle = null;
 let lastBlackIce = null;
 let lastBlackIceAhead = null;
 let lastBlackIceAvoidance = null;
+// Loose gravel stretches (gravel.js): the seeded unpaved stretch at/
+// near the car — its grip cut and rolling drag fold into the dynamics
+// surface while on it, its recommended pace caps the assists, and the
+// HUD names the next stretch ahead and the tarmac still to come.
+let lastGravel = null;
 // Potholes (potholes.js): the crater under the car, if any — sheds a
 // little grip and drag through the dynamics surface while in it, and
 // the tracker fires once per crater at pace (thud + jolt + speed scrub
@@ -515,6 +521,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastSpeedZoneEvent = null;
   lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
   lastFogBank = null; // …nor keep driving through the old bank's murk
+  lastGravel = null; // …nor report the loose stone left behind on reset
   localFogDensity = null;
   viewpointChipTimer = 0; // …nor keep inviting you to the old pull-out
   viewpointChipText = null;
@@ -949,6 +956,19 @@ function simStep(dt) {
   if (assistMode !== 'off' && lastVillage?.mustWait && lastVillage.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastVillage.stopSpeedMps);
   }
+  // Loose gravel stretches: every assist holds the stretch's own pace
+  // while approaching or on the loose stone (gravel.js); the manual
+  // driver gets the HUD warning and the vaguer steering instead.
+  lastGravel = computeGravel({
+    s: carS, seed: road?.seed ?? seed,
+    suitability: computeGravelSuitability({
+      season: settings.season, location: settings.location,
+      precipitation: environment.getSurface?.().precipitation,
+    }),
+  });
+  if (assistMode !== 'off' && lastGravel.assistActive && lastGravel.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastGravel.recommendedMps);
+  }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1105,10 +1125,12 @@ function simStep(dt) {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
       * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
       * (lastPothole ? 1 - lastPothole.gripCut : 1)
-      * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1),
+      * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
+      * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
-      + (lastBlackIce ? lastBlackIce.dragAdd : 0),
+      + (lastBlackIce ? lastBlackIce.dragAdd : 0)
+      + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1133,6 +1155,7 @@ function simStep(dt) {
   vehicle._inWater = inWater && !g2.onRoad;
   vehicle._puddleKind = lastPuddle ? lastPuddle.kind : null;
   vehicle._blackIce = lastBlackIce ? lastBlackIce.strength : 0;
+  vehicle._gravel = g2.onRoad && lastGravel?.inside ? lastGravel.strength : 0;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1531,6 +1554,7 @@ function frame() {
     vehicle: settings.vehicle,
     onRoad: vehicle._onRoad,
     inWater: vehicle._inWater || vehicle._puddleKind === 'water',
+    gravel: vehicle._gravel || 0,
     precipitation: environment.getSurface?.().precipitation || 'none',
     season: settings.season,
     handbrake: Boolean(input.getState().handbrake),
@@ -1579,6 +1603,7 @@ function frame() {
       surface: vehicle._inWater ? 'offroad'
         : vehicle._puddleKind === 'water' ? 'wet'
         : vehicle._puddleKind === 'slush' ? 'snow'
+        : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
       draft: draftStrength,
@@ -1620,6 +1645,13 @@ function frame() {
   roadMesh?.setBlackIceSuitability?.(computeBlackIceSuitability({
     season: settings.season, timeOfDay: settings.timeOfDay,
     weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  }));
+  // Loose gravel likewise follows the ground: falling snow buries the
+  // stretches, winter packs them down, everything else runs them loose
+  // (guarded inside roadMesh).
+  roadMesh?.setGravelSuitability?.(computeGravelSuitability({
+    season: settings.season, location: settings.location,
     precipitation: environment.getSurface?.().precipitation,
   }));
 
@@ -1673,6 +1705,18 @@ function frame() {
     if (lastBlackIceAhead) return `BLACK ICE AHEAD · IN ${Math.round(lastBlackIceAhead.distanceM)}m`;
     return null;
   })() : null);
+  // Gravel chip: the loose stretch ahead with its distance while
+  // approaching, then the pace to aim for and the metres of stone
+  // still to cross while on it (gravel.js).
+  ui.setGravel?.(started && !paused && lastGravel?.phase ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastGravel.inside) {
+      const aim = Math.round((lastGravel.recommendedMps || 0) * 3.6 * conv);
+      return `ON GRAVEL · AIM ${aim} ${unit} · TARMAC ${Math.round(lastGravel.exitDistanceM)}m`;
+    }
+    return `GRAVEL AHEAD · IN ${Math.round(lastGravel.distanceM)}m`;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
@@ -1685,7 +1729,8 @@ function frame() {
     ? computeCurveAdvisory({
       s: carS, speedMps: vehicle.speed, road,
       grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
-        * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1),
+        * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
+        * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -1873,6 +1918,7 @@ function frame() {
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
         blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
         blackIceAvoidance: lastBlackIceAvoidance,
+        gravel: lastGravel,
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
         ambience: lastAmbience,
