@@ -196,6 +196,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   (`bridgeLayout`, `computeBridge`, `bridgeDepthAt`) in
   `src/world/bridges.js` with unit tests; the gorge itself is carved
   into the terrain from the same layout.
+- **Roadside landmarks** — seeded towers, turning windmills, spires and
+  standing stones (offworld obelisks, crystals and rings) stand back
+  from the verge every couple of kilometres, named on the HUD from
+  nearly a kilometre out and chime-marked as you draw level, so long
+  drives have sightings to aim for. Pure logic (`landmarkLayout`,
+  `computeLandmark`, `createLandmarkTracker`) in
+  `src/world/landmarks.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

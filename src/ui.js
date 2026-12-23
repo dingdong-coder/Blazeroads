@@ -127,6 +127,7 @@ export function createUI(callbacks) {
   const tunnelBadge = byId('tunnel-badge');
   const bridgeBadge = byId('bridge-badge');
   const beamBadge = byId('beam-badge');
+  const landmarkBadge = byId('landmark-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -177,6 +178,7 @@ export function createUI(callbacks) {
     setTunnel,
     setBridge,
     setBeam,
+    setLandmark,
     showStart,
     hideStart,
     showPause,
@@ -983,6 +985,25 @@ export function createUI(callbacks) {
       lastBeamText = t;
     }
     beamBadge.hidden = false;
+  }
+
+  // Landmark notice: main shows the named silhouette on the horizon
+  // ahead with its distance, then rests its name while abeam
+  // (landmarks.js). Guarded writes, like setBeam.
+  let lastLandmarkText = null;
+  function setLandmark(text) {
+    if (!landmarkBadge) return;
+    if (text == null || text === '') {
+      if (!landmarkBadge.hidden) landmarkBadge.hidden = true;
+      lastLandmarkText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastLandmarkText) {
+      landmarkBadge.textContent = t;
+      lastLandmarkText = t;
+    }
+    landmarkBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

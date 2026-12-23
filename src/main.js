@@ -42,6 +42,8 @@ import { computeTunnel, tunnelLayout, tunnelName, createTunnelTracker } from './
 import { createTunnels } from './world/tunnelView.js';
 import { computeBridge, bridgeLayout, bridgeName, createBridgeTracker, BRIDGE_WIND_GAIN } from './world/bridges.js';
 import { createBridges } from './world/bridgeView.js';
+import { computeLandmark, landmarkLayout, landmarkName, createLandmarkTracker } from './world/landmarks.js';
+import { createLandmarks } from './world/landmarkView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -224,6 +226,10 @@ const tunnelView = createTunnels(scene);
 // parapets, piers and a river for the gorge spans in the streamed
 // window, persisted across world rebuilds like the other views.
 const bridgeView = createBridges(scene);
+// Landmark view (landmarkView.js over the pure landmarks.js layout):
+// distant towers, windmills, spires and stones (offworld obelisks,
+// crystals and rings) on the horizon, persisted across rebuilds.
+const landmarkView = createLandmarks(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -359,6 +365,14 @@ let tunnelDarkness = 0; // smoothed darkness driving exposure/IBL dimming
 const bridgeTracker = createBridgeTracker();
 let lastBridge = null;
 let lastBridgeEvent = null;
+// Roadside landmarks (landmarks.js): the seeded silhouette at/near the
+// car — named on the horizon while approaching, rested while abeam,
+// with the tracker firing once per landmark drawn level with.
+const landmarkTracker = createLandmarkTracker();
+let lastLandmark = null;
+let lastLandmarkEvent = null;
+let landmarkChipTimer = 0;
+let landmarkChipText = null;
 // Roadside wildlife (wildlife.js + wildlifeView.js): seeded herds graze the
 // verge, go alert as the car closes, and scatter clear of the road — the
 // tracker is rebuilt with the world (seed/biome/season) and fed each frame.
@@ -491,6 +505,11 @@ function resetCarToRoad(s, keepSpeed) {
   lastBridge = null; // …nor keep easing off for a span left behind
   lastBridgeEvent = null;
   bridgeTracker.reset(); // …nor count landing on a deck as crossing it
+  lastLandmark = null; // …nor keep naming a horizon left behind
+  lastLandmarkEvent = null;
+  landmarkChipTimer = 0;
+  landmarkChipText = null;
+  landmarkTracker.reset(); // …nor count landing abeam as passing
   beamTracker.reset(); // …nor keep auto-dipping main beam for the old road's traffic
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
@@ -1107,7 +1126,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -1378,6 +1397,25 @@ function frame() {
   bridgeView.update(
     bridgeLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, location: settings.location, season: settings.season, seed: road?.seed ?? seed },
+  );
+  // Roadside landmarks: the tracker fires once as the car draws abeam
+  // a seeded silhouette (landmarks.js); updated even while paused
+  // (events discarded) so a resume never bursts a stale sighting. The
+  // picture (landmarkView.js) streams in a little beyond the horizon.
+  if (started) {
+    lastLandmark = computeLandmark({ s: carS, seed: road?.seed ?? seed });
+    const lmEvent = landmarkTracker.update(lastLandmark);
+    if (lmEvent && !paused) {
+      lastLandmarkEvent = lmEvent;
+      audio.chime?.(false);
+      landmarkChipText = `LANDMARK PASSED · ${String(landmarkName(lmEvent.landmark, settings.location)).toUpperCase()}`;
+      landmarkChipTimer = 3.5;
+    }
+  }
+  if (landmarkChipTimer > 0) landmarkChipTimer -= dt;
+  landmarkView.update(
+    landmarkLayout(carS - 200, carS + 1250, road?.seed ?? seed),
+    { road, terrain, location: settings.location, time: performance.now() / 1000 },
   );
   if (!started || paused) {
     // Keep the HUD/debug picture current on the frozen clock without
@@ -1660,6 +1698,17 @@ function frame() {
     const name = String(bridgeName(lastBridge.bridge, settings.location)).toUpperCase();
     return `BRIDGE AHEAD · ${name} · IN ${Math.round(lastBridge.distanceM)}m`;
   })() : null);
+  // Landmark chip: the passed-event briefly; otherwise the named
+  // silhouette on the horizon with its distance while approaching,
+  // resting its name while abeam (landmarks.js).
+  ui.setLandmark?.(started && !paused ? (() => {
+    if (landmarkChipTimer > 0 && landmarkChipText) return landmarkChipText;
+    if (!lastLandmark?.landmark) return null;
+    const name = String(landmarkName(lastLandmark.landmark, settings.location)).toUpperCase();
+    return lastLandmark.inside
+      ? `LANDMARK · ${name}`
+      : `LANDMARK AHEAD · ${name} · IN ${Math.round(lastLandmark.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1719,6 +1768,9 @@ function frame() {
         bridge: lastBridge,
         bridgeEvent: lastBridgeEvent,
         bridgesCrossed: bridgeTracker.bridgesCrossed,
+        landmark: lastLandmark,
+        landmarkEvent: lastLandmarkEvent,
+        landmarksPassed: landmarkTracker.landmarksPassed,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

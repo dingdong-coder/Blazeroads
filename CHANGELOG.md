@@ -2,6 +2,23 @@
 
 ## Latest Changes
 
+- **Roadside landmarks**: seeded silhouettes now punctuate the horizon
+  every couple of kilometres — a ruined tower, a working windmill with
+  turning sails, a church spire or standing stones in the hills, and
+  glowing obelisks, crystals and great rings offworld, each standing
+  65–170 m back from the tarmac and tall enough to read from nearly a
+  kilometre out, so a long drive gains sightings to aim for instead of
+  only bends to get through. The HUD names the next landmark and its
+  distance while approaching (`LANDMARK AHEAD · ELDERWICK TOWER · IN
+  640m`), rests its name while you draw abeam, and chimes softly with
+  a `LANDMARK PASSED` chip once level, counting each sighting only
+  once and never crediting a teleport landing. The pure layout,
+  horizon/abeam picture and passed tracker lives in
+  `src/world/landmarks.js` (`landmarkLayout`, `computeLandmark`,
+  `landmarkName`, `createLandmarkTracker`) with unit tests, rendered
+  as pooled towers, turning windmills, spires, stones, crystals and
+  rings in `src/world/landmarkView.js`, kept solid under the wheels
+  by the shared prop collision, and fed each frame in `src/main.js`.
 - **Main-beam headlights**: pressing `H` (or the gamepad's left stick)
   now cycles the lamps through off, dipped and main beam instead of a
   plain on/off toggle, so after dark the player can throw a brighter,
