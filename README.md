@@ -211,6 +211,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   barrel in over the pace and they simply wait at the kerb. Pure
   logic (`villageLayout`, `computeVillage`, `createVillageTracker`)
   in `src/world/villages.js` with unit tests.
+- **Black ice** — cold clear mornings freeze glazed patches into the
+  wheel tracks (winter strongest, shoulder-season dawns sparser, decks
+  freezing first): a pale sky-reflecting sheen that sheds over half the
+  grip at any pace, named ahead on the HUD and stepped around by the
+  steering assists when it is narrow enough. Pure logic
+  (`blackIceSuitability`, `computeBlackIce`, `blackIceAvoidance`) in
+  `src/world/blackIce.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

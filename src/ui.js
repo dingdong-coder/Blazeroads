@@ -129,6 +129,7 @@ export function createUI(callbacks) {
   const beamBadge = byId('beam-badge');
   const landmarkBadge = byId('landmark-badge');
   const villageBadge = byId('village-badge');
+  const blackIceBadge = byId('blackice-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -168,6 +169,7 @@ export function createUI(callbacks) {
     setBump,
     setGust,
     setPuddle,
+    setBlackIce,
     setJourney,
     setCurve,
     setWildlife,
@@ -774,6 +776,25 @@ export function createUI(callbacks) {
       lastPuddleText = t;
     }
     puddleBadge.hidden = false;
+  }
+
+  // Black-ice indicator: main shows it while the car is on a glazed
+  // patch, and names the next patch ahead otherwise (blackIce.js).
+  // Guarded writes, like setPuddle.
+  let lastBlackIceText = null;
+  function setBlackIce(text) {
+    if (!blackIceBadge) return;
+    if (text == null || text === '') {
+      if (!blackIceBadge.hidden) blackIceBadge.hidden = true;
+      lastBlackIceText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBlackIceText) {
+      blackIceBadge.textContent = t;
+      lastBlackIceText = t;
+    }
+    blackIceBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

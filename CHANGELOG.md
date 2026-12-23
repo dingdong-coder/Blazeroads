@@ -2,6 +2,25 @@
 
 ## Latest Changes
 
+- **Black ice**: cold clear mornings now freeze into glazed patches instead
+  of leaving the grippiest driving in the game — seeded wide sheens lie in
+  the wheel tracks on clear winter days (strongest at dawn, sparser on
+  clear autumn and spring mornings, never under cloud or falling
+  precipitation, where slush owns the road), throwing the sky back at you
+  as a pale glassy film. A tyre on the glaze sheds up to 55% of its grip at
+  any pace — ice does not wait for speed the way aquaplaning does — while
+  barely dragging at all, and bridge decks freeze first, so the cut bites
+  up to a quarter harder at midspan where there is nothing to shelter
+  behind. The HUD names the next patch in your band (`BLACK ICE AHEAD ·
+  IN 180m`) and calls `BLACK ICE` while you are on it, the curve advisory
+  asks for slower corners on the glaze, and full Autodrive and Autosteer
+  step their lane clear of a narrow patch ahead on their own, bracing
+  through wide glaze that cannot be stepped around. The pure suitability,
+  layout, grip and avoidance logic lives in `src/world/blackIce.js`
+  (`blackIceSuitability`, `blackIceLayout`, `computeBlackIce`,
+  `nextBlackIce`, `blackIceAvoidance`) with unit tests, rendered as
+  reflective glaze decals in `src/world/roadMesh.js` and fed each step in
+  `src/main.js`.
 - **Roadside villages**: seeded inhabited stretches now settle on the
   road every few kilometres — a named 280–430 m stretch with houses
   lining both verges, street lamps, a bus shelter and a signed

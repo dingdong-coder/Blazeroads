@@ -171,6 +171,21 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // createPotholeTracker() → {update(hit, speedMps) → event | null, reset(),
 //   hits, lastHit}: fires once per crater at pace, re-arms on exit/reset.
 
+// ---- Black ice (src/world/blackIce.js, PURE; rendered in roadMesh.js) --------
+// blackIceSuitability({season, timeOfDay, weather, location, precipitation})
+//   → 0..1 frost factor: clear cold scenes only, summer/cloud/offworld 0.
+// blackIceLayout(s0, s1, halfWidthAt, seed, suitability) → seeded per-bucket
+//   wide glazed patches [{id,s0,s1,sMid,lat,latHalfM,lengthM,depth}].
+// computeBlackIce({s, lat, halfWidth, speed, seed, suitability,
+//   vehicleHalfWidth?, exposure?}) → null off every patch, else
+//   {strength, gripCut, dragAdd, depth, patch}; main folds gripCut/dragAdd
+//   into the dynamics surface (exposure = bridge-deck freeze boost).
+// nextBlackIce({s, lat?, halfWidth, seed, suitability, horizonM?}) →
+//   {patch, distanceM, depth} | null: HUD "ahead" warning in the car's band.
+// blackIceAvoidance({s, lat, halfWidth, speed, seed, suitability,
+//   vehicleHalfWidth?}) → {laneOffsetM, patch, distanceM} | null: the lane
+//   a steering assist steps to so it clears the next narrow patch.
+
 // ---- Journey milestones (src/world/journey.js, PURE) -------------------------
 // placeNameFor(index, seed, biome?) → seeded name of the index-th 5 km
 //   stretch (adjacent stretches never share a name; offworld has its own

@@ -23,6 +23,7 @@ import { computeRumble, RUMBLE_GRIP_CUT, RUMBLE_DRAG } from './vehicle/rumble.js
 import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { computePothole, potholeAvoidance, createPotholeTracker } from './world/potholes.js';
+import { computeBlackIce, blackIceSuitability as computeBlackIceSuitability, nextBlackIce, blackIceAvoidance } from './world/blackIce.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
 import { computeCurveAdvisory } from './world/curveAdvisory.js';
@@ -303,6 +304,13 @@ let lastGust = null;
 // grip (aquaplaning at speed) and drag through the dynamics surface,
 // and drives the spray/audio/HUD while the tyres are in it.
 let lastPuddle = null;
+// Black ice (blackIce.js): the glazed patch under the car, if any — sheds
+// a heavy slice of grip at any pace on cold clear scenes and almost no
+// drag; the ahead picture warns the HUD, and the steering assists step
+// their lane clear of a narrow patch when one can be stepped around.
+let lastBlackIce = null;
+let lastBlackIceAhead = null;
+let lastBlackIceAvoidance = null;
 // Potholes (potholes.js): the crater under the car, if any — sheds a
 // little grip and drag through the dynamics surface while in it, and
 // the tracker fires once per crater at pace (thud + jolt + speed scrub
@@ -491,6 +499,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastRumble = null;
   lastGust = null; // …nor keep shoving the car sideways after a reset
   lastPuddle = null; // …nor keep aquaplaning after a reset
+  lastBlackIce = null; // …nor keep sliding on the old glaze
+  lastBlackIceAhead = null;
+  lastBlackIceAvoidance = null;
   lastPothole = null; // …nor keep rattling over the old crater
   lastPotholeHit = null;
   lastPotholeAvoidance = null;
@@ -948,6 +959,21 @@ function simStep(dt) {
       vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
     })
     : null;
+  // Black ice ahead: the steering assists likewise step clear of a
+  // narrow glazed patch in their band (blackIce.js), bracing through
+  // wide glaze that cannot be stepped around on the road.
+  lastBlackIceAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? blackIceAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+      suitability: computeBlackIceSuitability({
+        season: settings.season, timeOfDay: settings.timeOfDay,
+        weather: settings.weather, location: settings.location,
+        precipitation: environment.getSurface?.().precipitation,
+      }),
+    })
+    : null;
   const trafficOpts = assistMode !== 'off' ? {
     cruiseSpeed: assistCruiseSpeed,
     traffic: traffic?.getAgents?.() || [],
@@ -964,7 +990,9 @@ function simStep(dt) {
       ? { laneOffset: lastRoadwork.laneOffsetM }
       // …otherwise a crater ahead steers the assist around it (like the
       // roadworks lane, an explicit lane pauses an overtake attempt).
-      : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM } : {}),
+      : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM }
+      // …and failing that, a narrow sheet of black ice ahead.
+      : lastBlackIceAvoidance ? { laneOffset: lastBlackIceAvoidance.laneOffsetM } : {}),
   } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -1052,12 +1080,35 @@ function simStep(dt) {
     vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
   }) : null;
   const potholeEvent = potholeTracker.update(lastPothole, vehicle.speed);
+  // Black ice: on cold clear scenes a seeded glazed patch in the wheel
+  // tracks sheds a heavy slice of grip at any pace (bridges freeze
+  // first, so deck exposure deepens it) while barely dragging at all;
+  // the next patch ahead feeds the HUD warning.
+  const iceSuitability = computeBlackIceSuitability({
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: envSurface.precipitation,
+  });
+  lastBlackIce = g.onRoad && iceSuitability > 0 ? computeBlackIce({
+    s: g.near.s, lat: g.near.lat, halfWidth: g.halfW,
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: iceSuitability,
+    exposure: lastBridge?.inside ? (lastBridge.exposure || 0) : 0,
+  }) : null;
+  lastBlackIceAhead = g.onRoad && iceSuitability > 0 && !lastBlackIce ? nextBlackIce({
+    s: g.near.s, lat: g.near.lat, halfWidth: g.halfW, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: iceSuitability,
+  }) : null;
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
       * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
-      * (lastPothole ? 1 - lastPothole.gripCut : 1),
+      * (lastPothole ? 1 - lastPothole.gripCut : 1)
+      * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
-      + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0),
+      + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
+      + (lastBlackIce ? lastBlackIce.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1081,6 +1132,7 @@ function simStep(dt) {
   vehicle._wheelGround = g2.wheelGround;
   vehicle._inWater = inWater && !g2.onRoad;
   vehicle._puddleKind = lastPuddle ? lastPuddle.kind : null;
+  vehicle._blackIce = lastBlackIce ? lastBlackIce.strength : 0;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1563,6 +1615,13 @@ function frame() {
   roadMesh?.setPuddleKind?.(computePuddleKind({
     precipitation: environment.getSurface?.().precipitation, season: settings.season,
   }));
+  // Black ice glaze follows the frost: cold clear scenes grow it, every
+  // other scene melts it away (guarded inside roadMesh).
+  roadMesh?.setBlackIceSuitability?.(computeBlackIceSuitability({
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  }));
 
   // HDRI ambience by time/weather + drifting water normals. Inside a
   // tunnel the sky's contribution falls away with the portal-lip
@@ -1607,6 +1666,13 @@ function frame() {
   })() : null);
   ui.setPuddle?.(started && !paused && lastPuddle
     ? (lastPuddle.kind === 'water' ? 'PUDDLE · AQUAPLANING' : 'SLUSH PATCH') : null);
+  // Black-ice chip: on the glaze it simply names it; approaching, it
+  // names the next patch in the car's band and how far away it starts.
+  ui.setBlackIce?.(started && !paused ? (() => {
+    if (lastBlackIce) return 'BLACK ICE';
+    if (lastBlackIceAhead) return `BLACK ICE AHEAD · IN ${Math.round(lastBlackIceAhead.distanceM)}m`;
+    return null;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
@@ -1618,7 +1684,8 @@ function frame() {
   lastCurveAdvisory = (started && !paused && assistMode !== 'autodrive' && assistMode !== 'autosteer')
     ? computeCurveAdvisory({
       s: carS, speedMps: vehicle.speed, road,
-      grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1),
+      grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
+        * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -1804,6 +1871,8 @@ function frame() {
         rumble: rumbleStrength, lastRumble,
         gust: lastGust, gusting: Boolean(lastGust?.gusting),
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
+        blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
+        blackIceAvoidance: lastBlackIceAvoidance,
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
         ambience: lastAmbience,

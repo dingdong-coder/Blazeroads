@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { reflectorLayout } from './reflectors.js';
 import { puddleLayout } from './puddles.js';
 import { potholeLayout } from './potholes.js';
+import { blackIceLayout } from './blackIce.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -347,6 +348,57 @@ export function createRoadMesh(road) {
     }
   }
 
+  // Black ice (blackIce.js): wide, glassy sheen patches on cold clear
+  // scenes — paler and far more reflective than puddle water, and never
+  // up at the same time (frost needs clear skies, puddles need rain or
+  // snow), so the two glazes never paint over each other. The layout
+  // comes from the road's own seed with the scene suitability, so the
+  // patch the physics slips on is the patch in the picture.
+  const ICE_CAP = 20;
+  const iceMesh = new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshStandardMaterial({
+    color: 0xa9c9dc, roughness: 0.04, metalness: 0.0,
+    transparent: true, opacity: 0.42, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  }), ICE_CAP);
+  iceMesh.material.envMapIntensity = 2.2; // glassy: it throws the sky back at you
+  iceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  iceMesh.frustumCulled = false;
+  iceMesh.renderOrder = 2;
+  iceMesh.count = 0;
+  iceMesh.name = 'black-ice';
+  group.add(iceMesh);
+  let blackIceSuitabilityLevel = 0;
+  function setBlackIceSuitability(suitability) {
+    const k = Number.isFinite(suitability) ? Math.max(0, Math.min(1, suitability)) : 0;
+    if (k === blackIceSuitabilityLevel) return;
+    blackIceSuitabilityLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new glaze
+  }
+
+  function layoutBlackIce(s0, s1) {
+    let count = 0;
+    if (blackIceSuitabilityLevel > 0) {
+      const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+      for (const p of blackIceLayout(s0, s1, (s) => currentRoad.widthAt(s), seed, blackIceSuitabilityLevel)) {
+        if (count >= ICE_CAP) break;
+        const smp = currentRoad.sampleAt(p.sMid);
+        _studP.set(
+          smp.x + smp.rightX * p.lat,
+          smp.y + 0.1,
+          smp.z + smp.rightZ * p.lat,
+        );
+        _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+        _studQ.setFromEuler(_studE);
+        _studS.set(Math.max(0.3, p.latHalfM), 1, Math.max(1, p.lengthM / 2));
+        _studM.compose(_studP, _studQ, _studS);
+        _studS.set(1, 1, 1);
+        iceMesh.setMatrixAt(count++, _studM);
+      }
+    }
+    iceMesh.count = count;
+    iceMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Potholes (potholes.js): jagged dark craters with a dusty cracked
   // rim, instanced over the same rebuild window as the puddles. The
   // layout comes from the road's own seed, so the hole the physics
@@ -441,6 +493,7 @@ export function createRoadMesh(road) {
     old2.dispose();
     layoutStuds(s0, s1);
     layoutPuddles(s0, s1);
+    layoutBlackIce(s0, s1);
     layoutPotholes(s0, s1);
   }
 
@@ -448,6 +501,7 @@ export function createRoadMesh(road) {
     group,
     setReflectorGlow,
     setPuddleKind,
+    setBlackIceSuitability,
     update(focusS) {
       if (focusS - lastS > 25 || focusS < lastS - 25 || !Number.isFinite(lastS)) {
         lastS = focusS;
@@ -476,6 +530,8 @@ export function createRoadMesh(road) {
         row.mesh.material.dispose();
         group.remove(row.mesh);
       }
+      iceMesh.material.dispose();
+      group.remove(iceMesh);
       POTHOLE_GEO.dispose();
       PUDDLE_GEO.dispose();
       STUD_GEO.dispose();
