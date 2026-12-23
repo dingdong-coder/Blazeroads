@@ -203,6 +203,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   drives have sightings to aim for. Pure logic (`landmarkLayout`,
   `computeLandmark`, `createLandmarkTracker`) in
   `src/world/landmarks.js` with unit tests.
+- **Roadside villages** — seeded inhabited stretches every few
+  kilometres: houses lining both verges, street lamps, a bus shelter
+  and a signed 30 km/h pace the assists hold on their own. At the
+  zebra crossing two pedestrians step out as you draw up (the HUD
+  calls `PEDESTRIANS CROSSING` and the assists wait at the line);
+  barrel in over the pace and they simply wait at the kerb. Pure
+  logic (`villageLayout`, `computeVillage`, `createVillageTracker`)
+  in `src/world/villages.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

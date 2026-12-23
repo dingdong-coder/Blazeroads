@@ -44,6 +44,8 @@ import { computeBridge, bridgeLayout, bridgeName, createBridgeTracker, BRIDGE_WI
 import { createBridges } from './world/bridgeView.js';
 import { computeLandmark, landmarkLayout, landmarkName, createLandmarkTracker } from './world/landmarks.js';
 import { createLandmarks } from './world/landmarkView.js';
+import { villageLayout, villageName, createVillageTracker } from './world/villages.js';
+import { createVillages } from './world/villageView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -230,6 +232,10 @@ const bridgeView = createBridges(scene);
 // distant towers, windmills, spires and stones (offworld obelisks,
 // crystals and rings) on the horizon, persisted across rebuilds.
 const landmarkView = createLandmarks(scene);
+// Village view (villageView.js over the pure villages.js layout):
+// named inhabited stretches with houses, a zebra crossing and waiting
+// pedestrians, persisted across world rebuilds like the other views.
+const villageView = createVillages(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -369,6 +375,13 @@ let lastBridgeEvent = null;
 // car — named on the horizon while approaching, rested while abeam,
 // with the tracker firing once per landmark drawn level with.
 const landmarkTracker = createLandmarkTracker();
+// Roadside villages (villages.js): the seeded inhabited stretch at/near
+// the car — its signed 30 km/h pace caps the assists, and the tracker
+// choreographs the pedestrians stepping out at the zebra as the car
+// draws up (assists settle at the crossing line while they cross).
+const villageTracker = createVillageTracker();
+let lastVillage = null;
+let lastVillageEvent = null;
 let lastLandmark = null;
 let lastLandmarkEvent = null;
 let landmarkChipTimer = 0;
@@ -510,6 +523,9 @@ function resetCarToRoad(s, keepSpeed) {
   landmarkChipTimer = 0;
   landmarkChipText = null;
   landmarkTracker.reset(); // …nor count landing abeam as passing
+  lastVillage = null; // …nor keep easing to 30, or stop for peds, on the old stretch
+  lastVillageEvent = null;
+  villageTracker.reset(); // …nor send the old village's pedestrians stepping out
   beamTracker.reset(); // …nor keep auto-dipping main beam for the old road's traffic
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
@@ -906,6 +922,22 @@ function simStep(dt) {
     const bridgeEvent = bridgeTracker.update(lastBridge);
     if (bridgeEvent) lastBridgeEvent = bridgeEvent;
   }
+  // Roadside villages: every assist holds the signed 30 km/h pace
+  // while approaching or inside the village (villages.js), and while
+  // the pedestrians are stepping across the zebra ahead it settles
+  // at the crossing line and waits its turn, exactly as at a closed
+  // level crossing; the manual driver gets the HUD warning.
+  lastVillage = villageTracker.update({
+    s: carS, seed: road?.seed ?? seed, dt,
+    halfWidthM: road ? road.widthAt(carS) : null, speedMps: vehicle.speed,
+  });
+  if (lastVillage?.event) lastVillageEvent = lastVillage.event;
+  if (assistMode !== 'off' && lastVillage?.assistActive && lastVillage.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastVillage.recommendedMps);
+  }
+  if (assistMode !== 'off' && lastVillage?.mustWait && lastVillage.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastVillage.stopSpeedMps);
+  }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1126,7 +1158,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -1416,6 +1448,18 @@ function frame() {
   landmarkView.update(
     landmarkLayout(carS - 200, carS + 1250, road?.seed ?? seed),
     { road, terrain, location: settings.location, time: performance.now() / 1000 },
+  );
+  // Roadside picture: houses, zebra, lamps and pedestrians for village
+  // stretches in the streamed window (villageView.js), with the active
+  // village's pair posed from the tracker snapshot the sim read.
+  villageView.update(
+    villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    {
+      road, terrain, location: settings.location,
+      time: performance.now() / 1000, lampGlow: trafficGlowLevel,
+      activeVillageId: lastVillage?.village?.id || null,
+      activePedestrians: lastVillage?.pedestrians || null,
+    },
   );
   if (!started || paused) {
     // Keep the HUD/debug picture current on the frozen clock without
@@ -1709,6 +1753,22 @@ function frame() {
       ? `LANDMARK · ${name}`
       : `LANDMARK AHEAD · ${name} · IN ${Math.round(lastLandmark.distanceM)}m`;
   })() : null);
+  // Village chip: the named village and its signed pace ahead, then
+  // the pace and metres to the far end while inside — escalating to
+  // PEDESTRIANS CROSSING while the pair are on the zebra (villages.js).
+  ui.setVillage?.(started && !paused && lastVillage?.village ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const lim = Math.round((lastVillage.recommendedMps || 0) * 3.6 * conv);
+    const name = String(villageName(lastVillage.village, settings.location)).toUpperCase();
+    if (lastVillage.pedCrossing && lastVillage.crossingDistanceM > -5) {
+      return `PEDESTRIANS CROSSING · ${lim} ${unit}`;
+    }
+    if (lastVillage.inside) {
+      return `IN VILLAGE · ${name} · ${lim} ${unit} · EXIT ${Math.round(lastVillage.exitDistanceM)}m`;
+    }
+    return `VILLAGE AHEAD · ${name} · ${lim} ${unit} · IN ${Math.round(lastVillage.distanceM)}m`;
+  })() : null);
   ui.setDistance?.(odometerM / 1000);
   ui.setSeedCode?.(seedCode());
 
@@ -1771,6 +1831,9 @@ function frame() {
         landmark: lastLandmark,
         landmarkEvent: lastLandmarkEvent,
         landmarksPassed: landmarkTracker.landmarksPassed,
+        village: lastVillage,
+        villageEvent: lastVillageEvent,
+        villagesEntered: villageTracker.villagesEntered,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

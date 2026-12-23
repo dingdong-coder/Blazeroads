@@ -128,6 +128,7 @@ export function createUI(callbacks) {
   const bridgeBadge = byId('bridge-badge');
   const beamBadge = byId('beam-badge');
   const landmarkBadge = byId('landmark-badge');
+  const villageBadge = byId('village-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -179,6 +180,7 @@ export function createUI(callbacks) {
     setBridge,
     setBeam,
     setLandmark,
+    setVillage,
     showStart,
     hideStart,
     showPause,
@@ -1004,6 +1006,26 @@ export function createUI(callbacks) {
       lastLandmarkText = t;
     }
     landmarkBadge.hidden = false;
+  }
+
+  // Village notice: main shows the named village and its signed pace
+  // ahead, then the pace and metres to the far end while inside —
+  // escalating to PEDESTRIANS CROSSING at the zebra (villages.js).
+  // Guarded writes, like setLandmark — main calls this every frame.
+  let lastVillageText = null;
+  function setVillage(text) {
+    if (!villageBadge) return;
+    if (text == null || text === '') {
+      if (!villageBadge.hidden) villageBadge.hidden = true;
+      lastVillageText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastVillageText) {
+      villageBadge.textContent = t;
+      lastVillageText = t;
+    }
+    villageBadge.hidden = false;
   }
 
   // ---- Screens -------------------------------------------------------------------

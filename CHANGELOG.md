@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Roadside villages**: seeded inhabited stretches now settle on the
+  road every few kilometres — a named 280–430 m stretch with houses
+  lining both verges, street lamps, a bus shelter and a signed
+  30 km/h pace, so a long drive gains places that are somewhere
+  rather than only somewhere to get through. The HUD names the next
+  village and its pace while approaching (`VILLAGE AHEAD · ELDERWICK ·
+  30 km/h · IN 210m`), then the pace and metres to the far end while
+  inside it, and full Autodrive, Autosteer and cruise hold the signed
+  pace through on their own. At each village's zebra crossing, with
+  its flashing belisha beacons, two pedestrians wait at the kerb and
+  step out to cross as you draw up — the HUD escalates to
+  `PEDESTRIANS CROSSING`, the assists settle at the crossing line and
+  wait their turn, and a car barrelling in well over the pace simply
+  finds them still waiting politely at the kerb. The pure layout,
+  house plots, signed pace, stop-line logic and pedestrian tracker
+  lives in `src/world/villages.js` (`villageLayout`, `computeVillage`,
+  `villageName`, `createVillageTracker`) with unit tests, rendered as
+  houses, lamps, a shelter, zebra stripes and crossing pedestrians in
+  `src/world/villageView.js`, kept clear of stray random trees, rocks
+  and houses by `src/world/props.js`, and fed each step in
+  `src/main.js`.
 - **Roadside landmarks**: seeded silhouettes now punctuate the horizon
   every couple of kilometres — a ruined tower, a working windmill with
   turning sails, a church spire or standing stones in the hills, and
