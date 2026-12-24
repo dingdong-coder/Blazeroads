@@ -511,6 +511,17 @@ kbd {
   display: none;
 }
 
+.rockfall-badge {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.rockfall-badge[hidden] {
+  display: none;
+}
+
 .journey-badge {
   background: var(--accent-soft);
   border-color: rgba(255, 180, 84, 0.65);

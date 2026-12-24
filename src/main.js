@@ -48,6 +48,8 @@ import { computeLandmark, landmarkLayout, landmarkName, createLandmarkTracker } 
 import { createLandmarks } from './world/landmarkView.js';
 import { villageLayout, villageName, createVillageTracker } from './world/villages.js';
 import { createVillages } from './world/villageView.js';
+import { computeRockfall, rockfallLayout, rockfallSuitability as computeRockfallSuitability, createRockfallTracker } from './world/rockfall.js';
+import { createRockfalls } from './world/rockfallView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -238,6 +240,10 @@ const landmarkView = createLandmarks(scene);
 // named inhabited stretches with houses, a zebra crossing and waiting
 // pedestrians, persisted across world rebuilds like the other views.
 const villageView = createVillages(scene);
+// Rockfall view (rockfallView.js over the pure rockfall.js layout):
+// scree slopes, fallen stones and stones still posed on the face,
+// persisted across world rebuilds like the other views.
+const rockfallView = createRockfalls(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -317,6 +323,13 @@ let lastBlackIceAvoidance = null;
 // surface while on it, its recommended pace caps the assists, and the
 // HUD names the next stretch ahead and the tarmac still to come.
 let lastGravel = null;
+// Falling-rock zones (rockfall.js): the seeded scree zone at/near the
+// car — its pace caps the assists, its lane offset steps the steering
+// assists away from the hill, and the tracker fires once per stone as
+// it lets go (landing thud + HUD warning).
+const rockfallTracker = createRockfallTracker();
+let lastRockfall = null;
+let lastRockfallEvent = null;
 // Potholes (potholes.js): the crater under the car, if any — sheds a
 // little grip and drag through the dynamics surface while in it, and
 // the tracker fires once per crater at pace (thud + jolt + speed scrub
@@ -522,6 +535,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
   lastFogBank = null; // …nor keep driving through the old bank's murk
   lastGravel = null; // …nor report the loose stone left behind on reset
+  lastRockfall = null; // …nor keep easing off for a hillside left behind
+  lastRockfallEvent = null;
+  rockfallTracker.reset(); // …nor thud for a stone that already fell
   localFogDensity = null;
   viewpointChipTimer = 0; // …nor keep inviting you to the old pull-out
   viewpointChipText = null;
@@ -969,6 +985,28 @@ function simStep(dt) {
   if (assistMode !== 'off' && lastGravel.assistActive && lastGravel.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastGravel.recommendedMps);
   }
+  // Falling-rock zones: every assist holds the zone's pace while
+  // approaching or under the face (rockfall.js); the steering assists
+  // also step their lane away from the hill (lane offset below), and
+  // a scheduled stone letting go ahead thuds once as it comes down.
+  lastRockfall = computeRockfall({
+    s: carS, seed: road?.seed ?? seed,
+    suitability: computeRockfallSuitability({
+      season: settings.season, location: settings.location,
+      precipitation: environment.getSurface?.().precipitation,
+    }),
+    halfWidthM: road ? road.widthAt(carS) : null,
+  });
+  if (assistMode !== 'off' && lastRockfall.assistActive && lastRockfall.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRockfall.recommendedMps);
+  }
+  {
+    const fallEvent = rockfallTracker.update(lastRockfall);
+    if (fallEvent) {
+      lastRockfallEvent = fallEvent;
+      audio.bump?.(0.35 + 0.3 * (fallEvent.severity || 0.5));
+    }
+  }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1012,7 +1050,11 @@ function simStep(dt) {
       // roadworks lane, an explicit lane pauses an overtake attempt).
       : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM }
       // …and failing that, a narrow sheet of black ice ahead.
-      : lastBlackIceAvoidance ? { laneOffset: lastBlackIceAvoidance.laneOffsetM } : {}),
+      : lastBlackIceAvoidance ? { laneOffset: lastBlackIceAvoidance.laneOffsetM }
+      // …and failing that, clear of a scree face shedding stones.
+      : (assistMode === 'autodrive' || assistMode === 'autosteer')
+        && lastRockfall?.laneActive && lastRockfall.laneOffsetM != null
+        ? { laneOffset: lastRockfall.laneOffsetM } : {}),
   } : null;
   if (assistMode === 'autodrive' || assistMode === 'autosteer') {
     const auto = computeAutodrive(vehicle, road, trafficOpts);
@@ -1233,7 +1275,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -1527,6 +1569,13 @@ function frame() {
   // Roadside picture: houses, zebra, lamps and pedestrians for village
   // stretches in the streamed window (villageView.js), with the active
   // village's pair posed from the tracker snapshot the sim read.
+  // Roadside picture: scree slopes, fallen stones and stones on the
+  // face for rockfall zones in the streamed window (rockfallView.js),
+  // its scheduled falls posed from the same progress the HUD reads.
+  rockfallView.update(
+    rockfallLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, carS },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -1716,6 +1765,20 @@ function frame() {
       return `ON GRAVEL · AIM ${aim} ${unit} · TARMAC ${Math.round(lastGravel.exitDistanceM)}m`;
     }
     return `GRAVEL AHEAD · IN ${Math.round(lastGravel.distanceM)}m`;
+  })() : null);
+  // Rockfall chip: a stone is coming down while one falls; otherwise
+  // the zone ahead with its distance while approaching, then the pace
+  // and the metres of face still to pass while inside it (rockfall.js).
+  ui.setRockfall?.(started && !paused && lastRockfall?.phase ? (() => {
+    const falling = (lastRockfall.falls || []).some((f) => f.falling && f.runs !== false);
+    if (falling) return 'ROCKFALL · ROCK FALLING';
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastRockfall.inside) {
+      const aim = Math.round((lastRockfall.recommendedMps || 0) * 3.6 * conv);
+      return `ROCKFALL ZONE · AIM ${aim} ${unit} · CLEAR ${Math.round(lastRockfall.exitDistanceM)}m`;
+    }
+    return `FALLING ROCKS AHEAD · IN ${Math.round(lastRockfall.distanceM)}m`;
   })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
@@ -1919,6 +1982,8 @@ function frame() {
         blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
         blackIceAvoidance: lastBlackIceAvoidance,
         gravel: lastGravel,
+        rockfall: lastRockfall, rockfallEvent: lastRockfallEvent,
+        rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
         ambience: lastAmbience,

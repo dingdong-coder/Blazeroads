@@ -219,6 +219,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   them, winter packs them down. Pure logic (`gravelSuitability`,
   `gravelLayout`, `computeGravel`) in `src/world/gravel.js` with
   unit tests.
+- **Falling-rock zones** — seeded scree faces shed stones onto one
+  verge every couple of kilometres: a yellow warning board, a gravel
+  slope and fallen stones at its foot, and one or two stones that let
+  go and drop to the shoulder as you close in (landing thud, pace
+  named on the HUD, assists step their lane away from the hill and
+  hold the pace). Winter freeze–thaw sheds hardest. Pure logic
+  (`rockfallSuitability`, `computeRockfall`, `rockFallProgress`,
+  `createRockfallTracker`) in `src/world/rockfall.js` with unit tests.
 - **Black ice** — cold clear mornings freeze glazed patches into the
   wheel tracks (winter strongest, shoulder-season dawns sparser, decks
   freezing first): a pale sky-reflecting sheen that sheds over half the

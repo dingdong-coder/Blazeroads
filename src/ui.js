@@ -131,6 +131,7 @@ export function createUI(callbacks) {
   const villageBadge = byId('village-badge');
   const blackIceBadge = byId('blackice-badge');
   const gravelBadge = byId('gravel-badge');
+  const rockfallBadge = byId('rockfall-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -172,6 +173,7 @@ export function createUI(callbacks) {
     setPuddle,
     setBlackIce,
     setGravel,
+    setRockfall,
     setJourney,
     setCurve,
     setWildlife,
@@ -816,6 +818,26 @@ export function createUI(callbacks) {
       lastGravelText = t;
     }
     gravelBadge.hidden = false;
+  }
+
+  // Rockfall-zone indicator: main shows the falling-rock warning while
+  // a stone is coming down, the zone ahead with its distance while
+  // approaching, and the pace plus metres to clear while inside it
+  // (rockfall.js). Guarded writes, like setGravel.
+  let lastRockfallText = null;
+  function setRockfall(text) {
+    if (!rockfallBadge) return;
+    if (text == null || text === '') {
+      if (!rockfallBadge.hidden) rockfallBadge.hidden = true;
+      lastRockfallText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastRockfallText) {
+      rockfallBadge.textContent = t;
+      lastRockfallText = t;
+    }
+    rockfallBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

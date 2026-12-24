@@ -2,6 +2,30 @@
 
 ## Latest Changes
 
+- **Falling-rock zones**: seeded scree faces now shed stone onto one
+  verge every couple of kilometres — a yellow `FALLING ROCKS` board,
+  a gravel slope rising from the shoulder and a scatter of fallen
+  stones at its foot, with one or two more stones still on the face
+  that let go and drop to the shoulder as you close in, so a long
+  drive gains a hillside to read instead of only bends to get
+  through. The HUD names the zone ahead (`FALLING ROCKS AHEAD · IN
+  210m`), calls `ROCKFALL · ROCK FALLING` while a stone is coming
+  down (with a dull landing thud), and names the pace to aim for
+  plus the metres of face still to pass while inside it (`ROCKFALL
+  ZONE · AIM 45 km/h · CLEAR 85m`), while full Autodrive, Autosteer
+  and cruise hold that pace and step their lane away from the hill
+  on their own. Freeze–thaw winter mornings shed hardest, wet
+  spring and autumn ground looses stone next, and offworld scree
+  never settles; zones keep clear of tunnel bores, bridge decks and
+  villages, random trees, rocks, fences and houses stay out of the
+  scree, and every settled stone is solid under the existing prop
+  collision. The pure suitability, layout, fall-timing and tracker
+  logic lives in `src/world/rockfall.js` (`rockfallSuitability`,
+  `rockfallLayout`, `computeRockfall`, `rockFallProgress`,
+  `createRockfallTracker`) with unit tests, rendered as scree
+  slopes, pooled stones and warning boards in
+  `src/world/rockfallView.js`, kept clear by `src/world/props.js`,
+  and fed each step in `src/main.js`.
 - **Loose gravel stretches**: the tarmac now gives out entirely on seeded
   stretches every few kilometres — a few hundred metres where the seal
   crumbles away across the full width of the road (trimmed, never laid,

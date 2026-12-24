@@ -17,6 +17,7 @@ import { createRNG } from './rng.js';
 import { tunnelLayout } from './tunnels.js';
 import { bridgeLayout } from './bridges.js';
 import { villageLayout } from './villages.js';
+import { rockfallLayout } from './rockfall.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -215,6 +216,16 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return villageLayout(s - pad, s + pad, sd)
       .some((v) => s >= v.s0 - pad && s <= v.s1 + pad);
+  }
+
+  // Rockfall zones (rockfall.js): the scree slope and its fallen
+  // stones own the hill verge there, so random corridor trees, rocks,
+  // fences and houses keep clear rather than rooting in the scree.
+  function inRockfall(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return rockfallLayout(s - pad, s + pad, sd)
+      .some((z) => s >= z.s0 - pad && s <= z.s1 + pad);
   }
 
   const group = new THREE.Group();
@@ -489,6 +500,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (!near || near.dist < near.width + 5.5) continue;
       if (near.dist < near.width + 9 && (inTunnel(near.s) || onBridge(near.s))) continue;
       if (near.dist < near.width + 16 && inVillage(near.s, 4)) continue; // village gardens stay as planted
+      if (near.dist < near.width + 10 && inRockfall(near.s, 4)) continue; // the scree face stays bare
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -506,6 +518,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (!near || near.dist < near.width + 1.5) continue;
       if (near.dist < near.width + 9 && (inTunnel(near.s) || onBridge(near.s))) continue;
       if (near.dist < near.width + 16 && inVillage(near.s, 4)) continue;
+      if (near.dist < near.width + 10 && inRockfall(near.s, 4)) continue; // fallen stones are the zone's own
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -712,7 +725,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12)) { // the bore / bridge deck replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12)) { // the bore / bridge deck / scree face replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -811,6 +824,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (centreS < 0) continue; // before the road's first sample
       if (inTunnel(centreS, 12) || onBridge(centreS, 12)) continue; // nobody lives inside the bore or on a span
       if (inVillage(centreS, 12)) continue; // the village view plants its own houses there
+      if (inRockfall(centreS, 12)) continue; // nobody builds at the foot of a shedding face
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;
