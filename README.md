@@ -234,6 +234,17 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   steering assists when it is narrow enough. Pure logic
   (`blackIceSuitability`, `computeBlackIce`, `blackIceAvoidance`) in
   `src/world/blackIce.js` with unit tests.
+- **Road fords** — seeded streams cross the road at grade every
+  couple of kilometres: open water across the full tarmac (deepest
+  in a channel to one side), a blue `FORD` advance board and striped
+  depth gauges at the entry corners. Wade through slowly — vague
+  steering, water drag, a sideways current you steer against, and a
+  rooster tail off every tyre — while the HUD names the pace, the
+  depth at your wheels and the metres of water to cross, and the
+  assists hold the pace and lean into the current on their own. Rain
+  swells them, winter shallows them. Pure logic (`fordSuitability`,
+  `fordLayout`, `computeFord`) in `src/world/fords.js` with unit
+  tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

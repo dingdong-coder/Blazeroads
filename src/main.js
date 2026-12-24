@@ -50,6 +50,8 @@ import { villageLayout, villageName, createVillageTracker } from './world/villag
 import { createVillages } from './world/villageView.js';
 import { computeRockfall, rockfallLayout, rockfallSuitability as computeRockfallSuitability, createRockfallTracker } from './world/rockfall.js';
 import { createRockfalls } from './world/rockfallView.js';
+import { computeFord, fordLayout, fordSuitability as computeFordSuitability } from './world/fords.js';
+import { createFords } from './world/fordView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -244,6 +246,11 @@ const villageView = createVillages(scene);
 // scree slopes, fallen stones and stones still posed on the face,
 // persisted across world rebuilds like the other views.
 const rockfallView = createRockfalls(scene);
+// Ford view (fordView.js over the pure fords.js layout): advance
+// boards and depth gauges for streams crossing at grade, persisted
+// across world rebuilds like the other views. The water ribbon
+// itself lives in roadMesh.js.
+const fordView = createFords(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -330,6 +337,12 @@ let lastGravel = null;
 const rockfallTracker = createRockfallTracker();
 let lastRockfall = null;
 let lastRockfallEvent = null;
+// Road fords (fords.js): the seeded stream crossing at/near the car —
+// its grip cut and water drag fold into the dynamics surface while
+// wading, its current shoves sideways through the same crosswind
+// channel as the gusts, its pace caps the assists, and the HUD names
+// the crossing ahead and the metres of water still to cross.
+let lastFord = null;
 // Potholes (potholes.js): the crater under the car, if any — sheds a
 // little grip and drag through the dynamics surface while in it, and
 // the tracker fires once per crater at pace (thud + jolt + speed scrub
@@ -538,6 +551,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastRockfall = null; // …nor keep easing off for a hillside left behind
   lastRockfallEvent = null;
   rockfallTracker.reset(); // …nor thud for a stone that already fell
+  lastFord = null; // …nor keep wading a stream left behind on reset
   localFogDensity = null;
   viewpointChipTimer = 0; // …nor keep inviting you to the old pull-out
   viewpointChipText = null;
@@ -1000,6 +1014,9 @@ function simStep(dt) {
   if (assistMode !== 'off' && lastRockfall.assistActive && lastRockfall.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRockfall.recommendedMps);
   }
+  if (assistMode !== 'off' && lastFord.assistActive && lastFord.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastFord.recommendedMps);
+  }
   {
     const fallEvent = rockfallTracker.update(lastRockfall);
     if (fallEvent) {
@@ -1007,6 +1024,17 @@ function simStep(dt) {
       audio.bump?.(0.35 + 0.3 * (fallEvent.severity || 0.5));
     }
   }
+  // Road fords: every assist holds the crossing's pace while
+  // approaching or wading (fords.js); the manual driver gets the HUD
+  // warning, the grip cut/drag below and the current's sideways shove.
+  lastFord = computeFord({
+    s: carS, lat: vehicle._lat ?? 0, seed: road?.seed ?? seed,
+    suitability: computeFordSuitability({
+      season: settings.season, location: settings.location,
+      precipitation: environment.getSurface?.().precipitation,
+    }),
+    halfWidthM: road ? road.widthAt(carS) : null,
+  });
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1168,11 +1196,13 @@ function simStep(dt) {
       * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
       * (lastPothole ? 1 - lastPothole.gripCut : 1)
       * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
-      * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1),
+      * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
+      * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
       + (lastBlackIce ? lastBlackIce.dragAdd : 0)
-      + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0),
+      + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0)
+      + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1180,7 +1210,11 @@ function simStep(dt) {
     wheelGround: g.wheelGround,
     tuning: currentTuning(),
     draft: draftStrength,
-    crosswind: lastGust ? lastGust.accelMps2 : 0,
+    // Gusts shove from the sky; a ford's current shoves from the
+    // water — both are a lateral force in the tyre model, so the
+    // assists steer against the stream exactly as against the wind.
+    crosswind: (lastGust ? lastGust.accelMps2 : 0)
+      + (g.onRoad && lastFord?.inside ? lastFord.currentAccelMps2 : 0),
   };
   const prevSpeed = vehicle.speed;
   stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
@@ -1198,6 +1232,7 @@ function simStep(dt) {
   vehicle._puddleKind = lastPuddle ? lastPuddle.kind : null;
   vehicle._blackIce = lastBlackIce ? lastBlackIce.strength : 0;
   vehicle._gravel = g2.onRoad && lastGravel?.inside ? lastGravel.strength : 0;
+  vehicle._ford = g2.onRoad && lastFord?.inside ? lastFord.strength : 0;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1576,6 +1611,13 @@ function frame() {
     rockfallLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, carS },
   );
+  // Roadside picture: advance boards and depth gauges for fords in
+  // the streamed window (fordView.js); the water ribbon itself is
+  // laid out by roadMesh from the same fordLayout.
+  fordView.update(
+    fordLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -1604,6 +1646,7 @@ function frame() {
     onRoad: vehicle._onRoad,
     inWater: vehicle._inWater || vehicle._puddleKind === 'water',
     gravel: vehicle._gravel || 0,
+    ford: vehicle._ford || 0,
     precipitation: environment.getSurface?.().precipitation || 'none',
     season: settings.season,
     handbrake: Boolean(input.getState().handbrake),
@@ -1652,6 +1695,7 @@ function frame() {
       surface: vehicle._inWater ? 'offroad'
         : vehicle._puddleKind === 'water' ? 'wet'
         : vehicle._puddleKind === 'slush' ? 'snow'
+        : (vehicle._ford || 0) > 0.05 ? 'wet'
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
@@ -1700,6 +1744,12 @@ function frame() {
   // stretches, winter packs them down, everything else runs them loose
   // (guarded inside roadMesh).
   roadMesh?.setGravelSuitability?.(computeGravelSuitability({
+    season: settings.season, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  }));
+  // Ford water likewise follows the streams: rain-swollen, a winter
+  // trickle, offworld channels steady (guarded inside roadMesh).
+  roadMesh?.setFordSuitability?.(computeFordSuitability({
     season: settings.season, location: settings.location,
     precipitation: environment.getSurface?.().precipitation,
   }));
@@ -1780,6 +1830,19 @@ function frame() {
     }
     return `FALLING ROCKS AHEAD · IN ${Math.round(lastRockfall.distanceM)}m`;
   })() : null);
+  // Ford chip: the crossing ahead with its distance while approaching,
+  // then the pace to aim for and the metres of water still to wade
+  // while inside it — with the current's direction named (fords.js).
+  ui.setFord?.(started && !paused && lastFord?.phase ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastFord.inside) {
+      const aim = Math.round((lastFord.recommendedMps || 0) * 3.6 * conv);
+      const arrow = lastFord.side > 0 ? '→' : '←';
+      return `FORD ${arrow} · AIM ${aim} ${unit} · ${Math.round(lastFord.localDepthM * 100)}cm DEEP · OUT ${Math.round(lastFord.exitDistanceM)}m`;
+    }
+    return `FORD AHEAD · IN ${Math.round(lastFord.distanceM)}m`;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
@@ -1793,7 +1856,8 @@ function frame() {
       s: carS, speedMps: vehicle.speed, road,
       grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
         * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
-        * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1),
+        * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
+        * (lastFord?.inside ? 1 - lastFord.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -1982,6 +2046,7 @@ function frame() {
         blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
         blackIceAvoidance: lastBlackIceAvoidance,
         gravel: lastGravel,
+        ford: lastFord,
         rockfall: lastRockfall, rockfallEvent: lastRockfallEvent,
         rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,

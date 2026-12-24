@@ -9,6 +9,7 @@ import { puddleLayout } from './puddles.js';
 import { potholeLayout } from './potholes.js';
 import { blackIceLayout } from './blackIce.js';
 import { gravelLayout } from './gravel.js';
+import { fordLayout } from './fords.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -483,6 +484,84 @@ export function createRoadMesh(road) {
     old.dispose();
   }
 
+  // Road fords (fords.js): where a stream crosses at grade the road
+  // runs under open water — a reflective ribbon lying across the full
+  // width of the tarmac and spilling a few metres onto both verges,
+  // following the road's curve and slope. One ribbon mesh rebuilt with
+  // the road window; the layout comes from the road's own seed with
+  // the scene suitability, so the water the physics wades through is
+  // the water in the picture.
+  const fordMat = new THREE.MeshStandardMaterial({
+    color: 0x2e5a6e, roughness: 0.08, metalness: 0.0,
+    transparent: true, opacity: 0.78, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
+  fordMat.envMapIntensity = 1.5; // open water throws the sky back at you
+  const fordMesh = new THREE.Mesh(new THREE.BufferGeometry(), fordMat);
+  fordMesh.frustumCulled = false;
+  fordMesh.receiveShadow = true;
+  fordMesh.renderOrder = 2;
+  fordMesh.name = 'fords';
+  group.add(fordMesh);
+  let fordSuitabilityLevel = 0;
+  function setFordSuitability(suitability) {
+    const k = Number.isFinite(suitability) ? Math.max(0, Math.min(1, suitability)) : 0;
+    if (k === fordSuitabilityLevel) return;
+    fordSuitabilityLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new water level
+  }
+
+  function layoutFords(s0, s1) {
+    const old = fordMesh.geometry;
+    if (!(fordSuitabilityLevel > 0)) {
+      fordMesh.geometry = new THREE.BufferGeometry();
+      old.dispose();
+      return;
+    }
+    const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+    const crossings = fordLayout(s0, s1, seed);
+    const step = 3;
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+    let rowBase = 0;
+    for (const f of crossings) {
+      const a = Math.max(s0, f.s0);
+      const b = Math.min(s1, f.s1);
+      if (b - a < step) continue;
+      const rows = Math.max(2, Math.ceil((b - a) / step) + 1);
+      for (let i = 0; i < rows; i++) {
+        const s = Math.min(b, a + i * step);
+        const smp = currentRoad.sampleAt(s);
+        const hw = currentRoad.widthAt(s) + 7; // the stream spills onto both verges
+        _dir.set(smp.dirX, smp.slope || 0, smp.dirZ).normalize();
+        _right.set(smp.rightX, 0, smp.rightZ);
+        _n.crossVectors(_right, _dir).normalize();
+        if (_n.y < 0) _n.negate();
+        const y = smp.y + 0.13;
+        positions.push(
+          smp.x - smp.rightX * hw, y, smp.z - smp.rightZ * hw,
+          smp.x + smp.rightX * hw, y, smp.z + smp.rightZ * hw,
+        );
+        normals.push(_n.x, _n.y, _n.z, _n.x, _n.y, _n.z);
+        uvs.push(0, s / 4, 1, s / 4);
+        if (i > 0) {
+          const q = rowBase + (i - 1) * 2;
+          indices.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
+        }
+      }
+      rowBase += rows * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    fordMesh.geometry = geo;
+    old.dispose();
+  }
+
   // Potholes (potholes.js): jagged dark craters with a dusty cracked
   // rim, instanced over the same rebuild window as the puddles. The
   // layout comes from the road's own seed, so the hole the physics
@@ -580,6 +659,7 @@ export function createRoadMesh(road) {
     layoutBlackIce(s0, s1);
     layoutPotholes(s0, s1);
     layoutGravel(s0, s1);
+    layoutFords(s0, s1);
   }
 
   return {
@@ -588,6 +668,7 @@ export function createRoadMesh(road) {
     setPuddleKind,
     setBlackIceSuitability,
     setGravelSuitability,
+    setFordSuitability,
     update(focusS) {
       if (focusS - lastS > 25 || focusS < lastS - 25 || !Number.isFinite(lastS)) {
         lastS = focusS;
@@ -622,6 +703,9 @@ export function createRoadMesh(road) {
       gravelMat.map?.dispose();
       gravelMat.dispose();
       group.remove(gravelMesh);
+      fordMesh.geometry.dispose();
+      fordMat.dispose();
+      group.remove(fordMesh);
       POTHOLE_GEO.dispose();
       PUDDLE_GEO.dispose();
       STUD_GEO.dispose();

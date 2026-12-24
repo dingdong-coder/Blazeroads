@@ -2,6 +2,33 @@
 
 ## Latest Changes
 
+- **Road fords**: seeded streams now cross the road at grade every
+  couple of kilometres — a run of open water lying across the full
+  width of the tarmac and spilling onto both verges, deepest in a
+  channel off to one side, signed by a blue `FORD` board and striped
+  depth-gauge posts standing in the shallows at both entry corners,
+  so a long drive gains water to wade through instead of only bends
+  to get through. The HUD names the crossing ahead (`FORD AHEAD · IN
+  210m`), then the pace to aim for, the current's push direction, the
+  depth at your wheels and the metres of water still to cross while
+  inside it (`FORD → · AIM 29 km/h · 32cm DEEP · OUT 14m`), while the
+  steering goes vague as the water sheds up to 42% of grip, water
+  drag scrubs speed like soft ground, the current shoves the car
+  sideways through the same lateral-force channel as the gusts, and
+  a bright rooster tail boils off every tyre. Full Autodrive,
+  Autosteer and cruise hold the crossing's pace on their own and
+  steer against the current like they steer against the wind. Rain
+  swells the streams, spring snowmelt runs high, a dry summer leaves
+  a trickle and winter locks them shallow, while offworld channels
+  flow steadily; fords never cross a tunnel bore, a bridge deck or a
+  village, and random trees, rocks, fences and houses stay out of the
+  water. The pure suitability, layout, depth/current and pace logic
+  lives in `src/world/fords.js` (`fordSuitability`, `fordLayout`,
+  `computeFord`) with unit tests, rendered as a reflective water
+  ribbon in `src/world/roadMesh.js` with boards and gauges in
+  `src/world/fordView.js`, kept clear by `src/world/props.js`, thrown
+  up as spray by `src/vehicle/spray.js`, and fed each step in
+  `src/main.js`.
 - **Falling-rock zones**: seeded scree faces now shed stone onto one
   verge every couple of kilometres — a yellow `FALLING ROCKS` board,
   a gravel slope rising from the shoulder and a scatter of fallen

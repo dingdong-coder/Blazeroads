@@ -522,6 +522,17 @@ kbd {
   display: none;
 }
 
+.ford-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.ford-badge[hidden] {
+  display: none;
+}
+
 .journey-badge {
   background: var(--accent-soft);
   border-color: rgba(255, 180, 84, 0.65);

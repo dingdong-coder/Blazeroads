@@ -132,6 +132,7 @@ export function createUI(callbacks) {
   const blackIceBadge = byId('blackice-badge');
   const gravelBadge = byId('gravel-badge');
   const rockfallBadge = byId('rockfall-badge');
+  const fordBadge = byId('ford-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -174,6 +175,7 @@ export function createUI(callbacks) {
     setBlackIce,
     setGravel,
     setRockfall,
+    setFord,
     setJourney,
     setCurve,
     setWildlife,
@@ -838,6 +840,26 @@ export function createUI(callbacks) {
       lastRockfallText = t;
     }
     rockfallBadge.hidden = false;
+  }
+
+  // Ford indicator: main shows the crossing ahead with its distance
+  // while approaching, and the pace to aim for plus the metres of
+  // water still to wade while inside it (fords.js). Guarded writes,
+  // like setRockfall.
+  let lastFordText = null;
+  function setFord(text) {
+    if (!fordBadge) return;
+    if (text == null || text === '') {
+      if (!fordBadge.hidden) fordBadge.hidden = true;
+      lastFordText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastFordText) {
+      fordBadge.textContent = t;
+      lastFordText = t;
+    }
+    fordBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place
