@@ -19,6 +19,7 @@ import { bridgeLayout } from './bridges.js';
 import { villageLayout } from './villages.js';
 import { rockfallLayout } from './rockfall.js';
 import { fordLayout } from './fords.js';
+import { driftLayout } from './drifts.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -237,6 +238,16 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return fordLayout(s - pad, s + pad, sd)
       .some((f) => s >= f.s0 - pad && s <= f.s1 + pad);
+  }
+
+  // Wind-blown drifts (drifts.js): the pile feathers out onto the
+  // verge there, so random corridor trees, rocks, fences and houses
+  // keep clear rather than rooting in (or on) the banked material.
+  function inDrift(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return driftLayout(s - pad, s + pad, sd)
+      .some((d) => s >= d.s0 - pad && s <= d.s1 + pad);
   }
 
   const group = new THREE.Group();
@@ -513,6 +524,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inVillage(near.s, 4)) continue; // village gardens stay as planted
       if (near.dist < near.width + 10 && inRockfall(near.s, 4)) continue; // the scree face stays bare
       if (near.dist < near.width + 16 && inFord(near.s, 4)) continue; // nothing roots in the stream
+      if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing roots in the drift
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -532,6 +544,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inVillage(near.s, 4)) continue;
       if (near.dist < near.width + 10 && inRockfall(near.s, 4)) continue; // fallen stones are the zone's own
       if (near.dist < near.width + 16 && inFord(near.s, 4)) continue; // nothing sits in the stream
+      if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing sits in the drift
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -738,7 +751,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12)) { // the bore / bridge deck / scree face / stream replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12)) { // the bore / bridge deck / scree face / stream / drift replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -839,6 +852,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inVillage(centreS, 12)) continue; // the village view plants its own houses there
       if (inRockfall(centreS, 12)) continue; // nobody builds at the foot of a shedding face
       if (inFord(centreS, 12)) continue; // nobody builds in the stream
+      if (inDrift(centreS, 12)) continue; // nobody builds in the drift
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

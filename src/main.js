@@ -52,6 +52,8 @@ import { computeRockfall, rockfallLayout, rockfallSuitability as computeRockfall
 import { createRockfalls } from './world/rockfallView.js';
 import { computeFord, fordLayout, fordSuitability as computeFordSuitability } from './world/fords.js';
 import { createFords } from './world/fordView.js';
+import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability, driftKind as computeDriftKind, driftLabel, nextDrift, driftAvoidance, DRIFT_ASSIST_M } from './world/drifts.js';
+import { createDrifts } from './world/driftView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -251,6 +253,10 @@ const rockfallView = createRockfalls(scene);
 // across world rebuilds like the other views. The water ribbon
 // itself lives in roadMesh.js.
 const fordView = createFords(scene);
+// Drift view (driftView.js over the pure drifts.js layout): banked
+// piles and advance boards for wind-blown snow/leaf/dust drifts,
+// persisted across world rebuilds like the other views.
+const driftView = createDrifts(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -343,6 +349,14 @@ let lastRockfallEvent = null;
 // channel as the gusts, its pace caps the assists, and the HUD names
 // the crossing ahead and the metres of water still to cross.
 let lastFord = null;
+// Wind-blown drifts (drifts.js): the seeded pile at the car — its grip
+// cut and soft-ground drag fold into the dynamics surface while in
+// it, its pace caps the assists, its bump feeds the camera shake, and
+// the steering assists step clear of a narrow pile ahead.
+let lastDrift = null;
+let lastDriftAhead = null;
+let lastDriftAvoidance = null;
+let lastDriftKind = 'snow';
 // Potholes (potholes.js): the crater under the car, if any — sheds a
 // little grip and drag through the dynamics surface while in it, and
 // the tracker fires once per crater at pace (thud + jolt + speed scrub
@@ -552,6 +566,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastRockfallEvent = null;
   rockfallTracker.reset(); // …nor thud for a stone that already fell
   lastFord = null; // …nor keep wading a stream left behind on reset
+  lastDrift = null; // …nor keep sinking through the old pile
+  lastDriftAhead = null;
+  lastDriftAvoidance = null;
   localFogDensity = null;
   viewpointChipTimer = 0; // …nor keep inviting you to the old pull-out
   viewpointChipText = null;
@@ -1035,6 +1052,44 @@ function simStep(dt) {
     }),
     halfWidthM: road ? road.widthAt(carS) : null,
   });
+  // Wind-blown drifts: the seeded pile at the car (drifts.js) — deep
+  // in falling snow and winter, leaf drifts in autumn, dust offworld.
+  // Every assist holds the pile's pace approaching or in it, and the
+  // steering assists step clear of a narrow pile (avoidance below).
+  const driftSuitabilityNow = computeDriftSuitability({
+    season: settings.season, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  lastDriftKind = computeDriftKind({
+    season: settings.season, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  lastDrift = computeDrift({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road ? road.widthAt(carS) : null,
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: driftSuitabilityNow,
+  });
+  lastDriftAhead = !lastDrift ? nextDrift({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road ? road.widthAt(carS) : null,
+    seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: driftSuitabilityNow,
+  }) : null;
+  if (assistMode !== 'off') {
+    const driftPace = lastDrift?.recommendedMps
+      ?? (lastDriftAhead && lastDriftAhead.distanceM <= DRIFT_ASSIST_M
+        ? lastDriftAhead.recommendedMps : null);
+    if (driftPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, driftPace);
+  }
+  lastDriftAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? driftAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+      suitability: driftSuitabilityNow,
+    })
+    : null;
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1079,6 +1134,8 @@ function simStep(dt) {
       : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM }
       // …and failing that, a narrow sheet of black ice ahead.
       : lastBlackIceAvoidance ? { laneOffset: lastBlackIceAvoidance.laneOffsetM }
+      // …and failing that, around a narrow wind-blown drift.
+      : lastDriftAvoidance ? { laneOffset: lastDriftAvoidance.laneOffsetM }
       // …and failing that, clear of a scree face shedding stones.
       : (assistMode === 'autodrive' || assistMode === 'autosteer')
         && lastRockfall?.laneActive && lastRockfall.laneOffsetM != null
@@ -1197,12 +1254,14 @@ function simStep(dt) {
       * (lastPothole ? 1 - lastPothole.gripCut : 1)
       * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
       * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
-      * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1),
+      * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1)
+      * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
       + (lastBlackIce ? lastBlackIce.dragAdd : 0)
       + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0)
-      + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0),
+      + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0)
+      + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1233,6 +1292,8 @@ function simStep(dt) {
   vehicle._blackIce = lastBlackIce ? lastBlackIce.strength : 0;
   vehicle._gravel = g2.onRoad && lastGravel?.inside ? lastGravel.strength : 0;
   vehicle._ford = g2.onRoad && lastFord?.inside ? lastFord.strength : 0;
+  vehicle._drift = g2.onRoad && lastDrift ? lastDrift.strength : 0;
+  vehicle._driftKind = lastDriftKind;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1618,6 +1679,15 @@ function frame() {
     fordLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain },
   );
+  // Roadside picture: banked piles and advance boards for wind-blown
+  // drifts in the streamed window (driftView.js), in today's material.
+  driftView.update(
+    driftLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, kind: lastDriftKind, suitability: computeDriftSuitability({
+      season: settings.season, location: settings.location,
+      precipitation: environment.getSurface?.().precipitation,
+    }) },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -1647,6 +1717,8 @@ function frame() {
     inWater: vehicle._inWater || vehicle._puddleKind === 'water',
     gravel: vehicle._gravel || 0,
     ford: vehicle._ford || 0,
+    drift: vehicle._drift || 0,
+    driftKind: vehicle._driftKind || 'snow',
     precipitation: environment.getSurface?.().precipitation || 'none',
     season: settings.season,
     handbrake: Boolean(input.getState().handbrake),
@@ -1682,6 +1754,11 @@ function frame() {
   // Shoulder strip: a light high-frequency buzz under the car (the
   // off-road line above stays the stronger, slower shake past the verge).
   if (started && !paused && rumbleStrength > 0.02) rig.addTrauma?.(dt * 0.55 * rumbleStrength);
+  // Sinking through a drift thumps the bodywork — a soft, speed-sized
+  // buzz while the wheels are in the pile (drifts.js bump).
+  if (started && !paused && (vehicle._drift || 0) > 0.05) {
+    rig.addTrauma?.(dt * 0.4 * vehicle._drift * clamp(Math.abs(vehicle.speed) / 12, 0.3, 1.5));
+  }
   audio.setRumble?.(started && !paused ? rumbleStrength : 0);
   // A gusting crosswind buffets the bodywork — a gentler shake than the
   // rumble strip, and only while the gust is actually blowing.
@@ -1696,6 +1773,7 @@ function frame() {
         : vehicle._puddleKind === 'water' ? 'wet'
         : vehicle._puddleKind === 'slush' ? 'snow'
         : (vehicle._ford || 0) > 0.05 ? 'wet'
+        : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
       screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
@@ -1843,6 +1921,20 @@ function frame() {
     }
     return `FORD AHEAD · IN ${Math.round(lastFord.distanceM)}m`;
   })() : null);
+  // Drift chip: the pile ahead with its distance while approaching,
+  // then the pace to aim for and the metres of pile still to cross
+  // while sunk in it — named by what it is made of today (drifts.js).
+  ui.setDrift?.(started && !paused && (lastDrift || lastDriftAhead) ? (() => {
+    const label = driftLabel(lastDriftKind);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastDrift) {
+      const aim = Math.round((lastDrift.recommendedMps || 0) * 3.6 * conv);
+      const out = Math.max(0, lastDrift.drift.s1 - carS);
+      return `${label} · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastDriftAhead.distanceM)}m`;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
@@ -1857,7 +1949,8 @@ function frame() {
       grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
         * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
         * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
-        * (lastFord?.inside ? 1 - lastFord.gripCut : 1),
+        * (lastFord?.inside ? 1 - lastFord.gripCut : 1)
+        * (lastDrift ? 1 - lastDrift.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -2047,6 +2140,8 @@ function frame() {
         blackIceAvoidance: lastBlackIceAvoidance,
         gravel: lastGravel,
         ford: lastFord,
+        drift: lastDrift, driftAhead: lastDriftAhead, driftKind: lastDriftKind,
+        driftAvoidance: lastDriftAvoidance,
         rockfall: lastRockfall, rockfallEvent: lastRockfallEvent,
         rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,

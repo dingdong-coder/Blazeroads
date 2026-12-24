@@ -133,6 +133,7 @@ export function createUI(callbacks) {
   const gravelBadge = byId('gravel-badge');
   const rockfallBadge = byId('rockfall-badge');
   const fordBadge = byId('ford-badge');
+  const driftBadge = byId('drift-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -176,6 +177,7 @@ export function createUI(callbacks) {
     setGravel,
     setRockfall,
     setFord,
+    setDrift,
     setJourney,
     setCurve,
     setWildlife,
@@ -860,6 +862,26 @@ export function createUI(callbacks) {
       lastFordText = t;
     }
     fordBadge.hidden = false;
+  }
+
+  // Wind-blown-drift indicator: main shows the drift ahead with its
+  // distance while approaching, and the pace to aim for plus the
+  // metres of pile still to cross while in it (drifts.js). Guarded
+  // writes, like setFord.
+  let lastDriftText = null;
+  function setDrift(text) {
+    if (!driftBadge) return;
+    if (text == null || text === '') {
+      if (!driftBadge.hidden) driftBadge.hidden = true;
+      lastDriftText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastDriftText) {
+      driftBadge.textContent = t;
+      lastDriftText = t;
+    }
+    driftBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

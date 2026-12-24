@@ -11,6 +11,7 @@
 //   off-road, other seasons → 'dust'
 //   in a road ford            → 'water' (rooster tail through the stream)
 //   on a loose gravel stretch → 'dust' (tarmac gone: stone plume at pace)
+//   in a wind-blown drift     → 'snow'/'dust' (the pile boils off the tyres)
 //   wet road (rain)         → 'spray'  (fine mist off the rear tyres)
 //   wintry road             → 'snow'   (slush, gentler)
 //   dry road, wheelspin or a slide (handbrake slides included)
@@ -25,6 +26,7 @@
 //            wheels?: [{ slipRatio?, alpha? }], slipRatio?,
 //            onRoad?, inWater?, ford?: 0..1 stream strength,
 //            gravel?: 0..1 loose-stone strength,
+//            drift?: 0..1 drift strength, driftKind?: 'snow'|'leaves'|'dust',
 //            precipitation?: 'rain'|'snow'|'none', season? }
 // → null or { kind, strength (0..1), ratePerSec, sizeM, lifeS,
 //             kickMps, riseMps, emitters: 'all'|'rear' }
@@ -110,6 +112,13 @@ export function computeSpray(input = {}) {
     // builds with pace and with how deep-loose the stretch sits.
     kind = 'dust';
     strength = clamp(finiteOr(input.gravel, 0), 0, 1)
+      * (0.3 + 0.7 * smoothstep(3, 18, speed));
+  } else if (finiteOr(input.drift, 0) > 0.05) {
+    // Sinking through a banked pile: snow drifts throw powder, leaf
+    // drifts and offworld dust throw litter — the pile boils off
+    // every tyre that is in it, harder the deeper the car sits.
+    kind = input.driftKind === 'snow' || winter ? 'snow' : 'dust';
+    strength = clamp(finiteOr(input.drift, 0), 0, 1)
       * (0.3 + 0.7 * smoothstep(3, 18, speed));
   } else if (precip === 'rain') {
     kind = 'spray';

@@ -245,6 +245,15 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   swells them, winter shallows them. Pure logic (`fordSuitability`,
   `fordLayout`, `computeFord`) in `src/world/fords.js` with unit
   tests.
+- **Wind-blown drifts** — seeded piles bank across part of the
+  tarmac every few hundred metres in the right scene: snow after a
+  fall, leaves in autumn, dust offworld. Sink into one and the
+  wheels go soft — grip sheds, speed scrubs, the body thumps and
+  the pile boils off the tyres — while the HUD names the next pile
+  in your band and the pace to aim for, and the assists hold that
+  pace and step clear of a narrow pile on their own. Pure logic
+  (`driftSuitability`, `driftLayout`, `computeDrift`,
+  `driftAvoidance`) in `src/world/drifts.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

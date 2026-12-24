@@ -2,6 +2,32 @@
 
 ## Latest Changes
 
+- **Wind-blown drifts**: seeded piles of loose material now bank
+  across part of the tarmac every few hundred metres in the right
+  scene — snow heaped against the lee verge after a fall, autumn
+  leaves banked into the wheel tracks, and mineral dust offworld —
+  so the wind leaves places on the road and not only a push on the
+  car. Each drift is a low feathered mound signed by an amber
+  `DRIFT` board, deepest at its heart and easing off at its ends,
+  and sinking into one sheds grip like gravel, scrubs speed like
+  soft ground, thumps through the bodywork and boils the pile up
+  off the tyres as powder, dust or leaf litter. The HUD names the
+  next drift in your band (`SNOWDRIFT AHEAD · IN 210m`) and the pace
+  to aim for plus the metres of pile still to cross while in it
+  (`SNOWDRIFT · AIM 36 km/h · OUT 14m`), while full Autodrive,
+  Autosteer and cruise hold that pace and step their lane clear of
+  a narrow pile on their own. Falling snow and winter bank deepest,
+  autumn leaf-fall piles next, rain compacts everything down and a
+  dry summer road is almost bare, while drifts never lie in a
+  tunnel bore, on a bridge deck or through a village and random
+  trees, rocks, fences and houses stay out of the piles. The pure
+  suitability, kind, layout, bite and avoidance logic lives in
+  `src/world/drifts.js` (`driftSuitability`, `driftKind`,
+  `driftLayout`, `computeDrift`, `nextDrift`, `driftAvoidance`)
+  with unit tests, rendered as banked mounds and boards in
+  `src/world/driftView.js`, kept clear by `src/world/props.js`,
+  thrown up as spray by `src/vehicle/spray.js`, and fed each step
+  in `src/main.js`.
 - **Road fords**: seeded streams now cross the road at grade every
   couple of kilometres — a run of open water lying across the full
   width of the tarmac and spilling onto both verges, deepest in a

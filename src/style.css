@@ -533,6 +533,17 @@ kbd {
   display: none;
 }
 
+.drift-badge {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.drift-badge[hidden] {
+  display: none;
+}
+
 .journey-badge {
   background: var(--accent-soft);
   border-color: rgba(255, 180, 84, 0.65);
