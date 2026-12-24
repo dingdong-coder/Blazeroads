@@ -290,7 +290,7 @@ function buildWorld() {
   scene.add(props.group);
   roadMesh = createRoadMesh(road);
   scene.add(roadMesh.group);
-  traffic = createTraffic({ road, seed });
+  traffic = createTraffic({ road, seed, location: settings.location });
   scene.add(traffic.group);
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)

@@ -19,6 +19,8 @@
 //   guarantees two same-lane agents never visually overlap, even if a
 //   leader stops dead or a follower's brakes are (relatively) weak.
 
+import { tractorHornCruiseMps } from './tractors.js';
+
 export const TRAFFIC_FOLLOW = {
   minGapM: 4,       // bumper gap wanted when stopped behind a leader
   hardGapM: 1.5,    // bumper gap the positional guard never lets through happen below
@@ -81,9 +83,13 @@ export function desiredGapM(speed) {
 
 // Free-road pace right now: a honked-at same-direction car (hornT > 0)
 // pulls away faster than its cruise for a few seconds, then settles back.
+// A tractor (kind 'tractor', tractors.js) has no such pace to give: it
+// lifts only a little and makes its concession sideways instead —
+// applyHornReaction also sets its edgeT so it hugs the verge.
 export function effectiveCruiseMps(a) {
   const cruise = agentCruise(a);
   if (finiteOr(a?.hornT, 0) > 0) {
+    if (a?.kind === 'tractor') return tractorHornCruiseMps(cruise);
     const boosted = cruise * TRAFFIC_FOLLOW.hornBoostMul + TRAFFIC_FOLLOW.hornBoostAddMps;
     return Math.min(boosted, Math.max(cruise, TRAFFIC_FOLLOW.hornMaxSpeedMps));
   }
@@ -131,6 +137,12 @@ export function applyHornReaction(agents, honk) {
   let reacted = 0;
   if (sameBest) {
     sameBest.hornT = Math.max(finiteOr(sameBest.hornT, 0), TRAFFIC_FOLLOW.hornDurationS);
+    // A honked tractor edges toward its verge (traffic.js applies the
+    // same edge offset it uses for oncoming cars) so the gap it makes
+    // is beside it, not ahead of it.
+    if (sameBest.kind === 'tractor') {
+      sameBest.edgeT = Math.max(finiteOr(sameBest.edgeT, 0), TRAFFIC_FOLLOW.hornDurationS);
+    }
     reacted++;
   }
   if (onBest) {

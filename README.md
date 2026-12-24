@@ -68,6 +68,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   lane at a sensible gap (brake lights flare as they slow), forming
   natural platoons to draft behind instead of driving through each
   other at a fixed speed.
+- **Slow farm tractors** — two same-direction slots are now tractors
+  with loaded trailers (hay bales in the hills; glowing crystal shards
+  on offworld haulers) puttering along at 23–34 km/h behind a pulsing
+  amber beacon, so traffic bunches into queues behind a slow leader
+  worth following or overtaking. Honk at one and it edges toward the
+  verge instead of speeding away. Pure logic (`isTractorIndex`,
+  `tractorCruiseMps`) in `src/vehicle/tractors.js` with unit tests.
 - **Solid traffic** — traffic cars are finally as solid as they look:
   clip one and the car eases out to just touching instead of ghosting
   through — matched to the leader's pace in a rear-end bump, slowed

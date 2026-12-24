@@ -2,6 +2,24 @@
 
 ## Latest Changes
 
+- **Slow farm tractors**: two of the same-direction traffic slots are
+  now tractors (boxy haulers carrying glowing crystal shards offworld)
+  that putter along at 23–34 km/h with a loaded trailer — round hay
+  bales in the hills — tall rear wheels, a pulsing amber beacon and
+  tail lamps on the very back of the trailer, so a long drive gains
+  slow leaders worth following, drafting behind and overtaking
+  instead of traffic that always travels at your pace. Cars behind a
+  tractor bunch into a queue at its pace through the existing
+  traffic-following logic, the trailer's full 7.4 m length counts in
+  every gap, slipstream and bump, and full Autodrive pulls out and
+  passes one exactly as it passes any slower leader. Honking at a
+  tractor no longer makes it flee like a car: it can only lift its
+  pace by a kilometre-an-hour or so and instead edges toward the
+  verge to give you room. The pure pace, roster-slot and horn limits
+  live in `src/vehicle/tractors.js` (`isTractorIndex`,
+  `tractorCruiseMps`, `tractorHornCruiseMps`) with unit tests, the
+  honk reaction in `src/vehicle/trafficFollow.js`, and the vehicles
+  render in `src/vehicle/traffic.js`.
 - **Wind-blown drifts**: seeded piles of loose material now bank
   across part of the tarmac every few hundred metres in the right
   scene — snow heaped against the lee verge after a fall, autumn
