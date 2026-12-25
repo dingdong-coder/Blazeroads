@@ -57,6 +57,7 @@ import { createDrifts } from './world/driftView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
+import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -391,6 +392,14 @@ let lastBrakeFade = brakeFadeTracker.state;
 // only a vehicle swap arrives on fresh rubber.
 const tyreTempTracker = createTyreTempTracker(ambientTyreTemp(settings));
 let lastTyreTemp = tyreTempTracker.state;
+// Low-sun glare (sunGlare.js): driving nose-into a low bright sun
+// blooms a warm wash across the windscreen from the sun's side of
+// the view, names itself on the HUD and eases every assist's held
+// pace off while it lasts. Fed each step in simStep from the car's
+// heading and the environment's live sun; the smoothed snapshot
+// drives the overlay (ui.setGlareWash), the chip and the assist cap.
+const sunGlareTracker = createSunGlareTracker();
+let lastSunGlare = sunGlareTracker.state;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -956,6 +965,13 @@ function simStep(dt) {
   if (assistMode !== 'off') {
     assistCruiseSpeed = tyreAssistCap(lastTyreTemp?.temp ?? 1, assistCruiseSpeed);
   }
+  // Low-sun glare (sunGlare.js): while the windscreen is washed out
+  // by a low sun dead ahead, every assist holds a gentler pace until
+  // a bend turns the nose (and the wash) away; the manual driver
+  // gets the bloom, the chip and the slower blind bends instead.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = glareAssistCap(lastSunGlare?.strength ?? 0, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1295,6 +1311,18 @@ function simStep(dt) {
     vehicle: settings.vehicle, onRoad: g.onRoad,
     ambientTemp: ambientTyreTemp({ ...settings, precipitation: envSurface.precipitation }),
   });
+  // Low-sun glare (sunGlare.js): nose into a low bright sun and the
+  // windscreen washes out from the sun's side; inside a tunnel bore
+  // there is no sky to glare through. Smoothed so sweeping through a
+  // bend blooms and fades instead of strobing.
+  {
+    const liveSun = environment.getSun?.();
+    lastSunGlare = sunGlareTracker.update({
+      dt, heading: vehicle.heading,
+      sunDir: liveSun?.dir, sunIntensity: liveSun?.intensity,
+      inTunnel: !!lastTunnel?.inside,
+    });
+  }
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
       * (lastTyreTemp?.factor ?? 1)
@@ -2011,6 +2039,17 @@ function frame() {
       ? 'TYRES COLD · EASE IN FOR THE FIRST BENDS'
       : 'TYRES WARMING · BUILDING GRIP';
   })() : null);
+  // Low-sun glare chip + windscreen wash: nose into a low bright sun
+  // and the view blooms out from the sun's side — strong wash reads
+  // as a full white-out to ease off for, mild as a brightening to
+  // mind (sunGlare.js). Cleared when paused, not started, or the
+  // HUD itself is hidden, so hide-UI stays a clean picture.
+  ui.setGlare?.(started && !paused && lastSunGlare?.level && lastSunGlare.level !== 'none' ? (() => {
+    return lastSunGlare.strong
+      ? 'SUN GLARE · EASE OFF'
+      : 'SUN GLARE AHEAD · MIND THE WASH';
+  })() : null);
+  ui.setGlareWash?.(started && !paused && hudVisible ? (lastSunGlare?.strength ?? 0) : 0, lastSunGlare?.side ?? 0);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
   // bend, its direction and the speed to aim for — "bend ahead" while

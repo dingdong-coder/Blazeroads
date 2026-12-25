@@ -12,6 +12,9 @@
 <div id="scene"></div>
 
 <div id="ui">
+  <!-- Low-sun glare wash (sunGlare.js, driven by ui.setGlareWash) -------->
+  <div id="sun-glare" class="sun-glare" aria-hidden="true"></div>
+
   <!-- Start screen ------------------------------------------------------->
   <section id="start-screen" class="start-screen">
     <div class="start-card glass">
@@ -89,6 +92,7 @@
       <span id="drift-badge" class="chip drift-badge" hidden>SNOWDRIFT</span>
       <span id="brakes-badge" class="chip brakes-badge" hidden>BRAKES HOT</span>
       <span id="tyres-badge" class="chip tyres-badge" hidden>TYRES COLD</span>
+      <span id="glare-badge" class="chip glare-badge" hidden>SUN GLARE</span>
     </div>
 
     <div id="dock" class="dock">

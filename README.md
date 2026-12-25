@@ -261,6 +261,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   pace and step clear of a narrow pile on their own. Pure logic
   (`driftSuitability`, `driftLayout`, `computeDrift`,
   `driftAvoidance`) in `src/world/drifts.js` with unit tests.
+- **Low-sun glare** — turn nose-into a low sunrise or sunset sun and
+  the windscreen blooms out warm from the sun's side (`SUN GLARE`
+  chip), with the assists easing their pace off while the wash
+  lasts; turning away clears it, midday and night never glare, and
+  tunnels have no sky to glare through. Pure logic
+  (`computeSunGlare`, `glareAssistCap`, `createSunGlareTracker`) in
+  `src/world/sunGlare.js` with unit tests.
 - **Tyre temperature** — the rubber now wakes up gradually: tyres start
   at the scene air's warmth (mild on a summer midday, wooden on a winter
   night), shed up to 14% of their grip while cold (`TYRES COLD` chip),

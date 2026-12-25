@@ -589,6 +589,14 @@ export function createEnvironment(scene, renderer = null) {
     setTimeOfDay,
     setWeather,
     getSurface,
+    // Live sun picture for the low-sun glare (sunGlare.js): direction
+    // TOWARD the sun plus its current (weather-dulled, mid-transition
+    // lerped) intensity. A fresh copy each call — callers may not
+    // mutate the sky by holding onto it.
+    getSun: () => ({
+      dir: { x: currentState.sunDir.x, y: currentState.sunDir.y, z: currentState.sunDir.z },
+      intensity: currentState.sunIntensity,
+    }),
     getExposure: () => currentState.exposure,
     update,
     dispose,

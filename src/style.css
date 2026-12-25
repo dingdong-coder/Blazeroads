@@ -566,6 +566,34 @@ kbd {
   display: none;
 }
 
+.glare-badge {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(253, 224, 71, 0.6);
+  color: #fef08a;
+  font-weight: 700;
+}
+
+.glare-badge[hidden] {
+  display: none;
+}
+
+/* Low-sun glare wash (sunGlare.js): a warm bloom centred on the sun's
+   side of the view, positioned by --glare-x/--glare-y from ui.js.
+   Opacity is the glare strength; it never intercepts pointer input. */
+.sun-glare {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 62% 48% at var(--glare-x, 50%) var(--glare-y, 42%),
+      rgba(255, 214, 140, 0.55) 0%,
+      rgba(255, 178, 84, 0.28) 34%,
+      rgba(255, 160, 64, 0.1) 62%,
+      transparent 78%);
+  mix-blend-mode: screen;
+}
+
 .journey-badge {
   background: var(--accent-soft);
   border-color: rgba(255, 180, 84, 0.65);

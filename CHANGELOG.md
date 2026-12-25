@@ -2,6 +2,25 @@
 
 ## Latest Changes
 
+- **Low-sun glare**: driving nose-into a low, bright sun now washes
+  the windscreen out for the first time, so a sunrise or sunset bend
+  that turns you toward the light blooms a warm wash across the view
+  from the sun's side instead of the road staying equally readable
+  in every direction — the HUD names it (`SUN GLARE · EASE OFF` at a
+  full wash-out, `SUN GLARE AHEAD · MIND THE WASH` while it builds),
+  every assist eases its held cruise pace off by up to 20% while the
+  glare lasts, and turning away or a bend that swings the nose off
+  the sun lets the picture clear within moments. Midday sun rides
+  too high to blind anyone, night has no sun to speak of, cloud
+  dulls what reaches the windscreen through the scene's own sun
+  intensity, and inside a tunnel bore there is no sky to glare
+  through. The pure alignment, elevation and brightness decision
+  lives in `src/world/sunGlare.js` (`computeSunGlare`,
+  `glareAssistCap`, `createSunGlareTracker`) with unit tests, fed
+  each step in `src/main.js` from the car's heading and the
+  environment's live sun (`getSun()` in `src/world/environment.js`),
+  and rendered as a screen-blend bloom overlay plus HUD chip in
+  `src/ui.js`.
 - **Tyre temperature**: the tyres now keep a warmth tally for the first
   time, so the first bend of a drive no longer asks more of cold rubber
   than cold rubber can give: every vehicle starts on tyres at whatever

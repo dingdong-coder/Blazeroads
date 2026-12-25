@@ -136,6 +136,8 @@ export function createUI(callbacks) {
   const driftBadge = byId('drift-badge');
   const brakesBadge = byId('brakes-badge');
   const tyresBadge = byId('tyres-badge');
+  const glareBadge = byId('glare-badge');
+  const glareWash = byId('sun-glare');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -182,6 +184,8 @@ export function createUI(callbacks) {
     setDrift,
     setBrakes,
     setTyres,
+    setGlare,
+    setGlareWash,
     setJourney,
     setCurve,
     setWildlife,
@@ -924,6 +928,47 @@ export function createUI(callbacks) {
       lastTyresText = t;
     }
     tyresBadge.hidden = false;
+  }
+
+  // Low-sun glare indicator: main shows it while driving into a low
+  // bright sun washes the view out (sunGlare.js). Guarded, like setTyres.
+  let lastGlareText = null;
+  function setGlare(text) {
+    if (!glareBadge) return;
+    if (text == null || text === '') {
+      if (!glareBadge.hidden) glareBadge.hidden = true;
+      lastGlareText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastGlareText) {
+      glareBadge.textContent = t;
+      lastGlareText = t;
+    }
+    glareBadge.hidden = false;
+  }
+
+  // Glare wash overlay: main passes the smoothed glare strength (0..1)
+  // and the sun's side of the view (−1 left … 1 right) every frame;
+  // the bloom is centred toward that side, higher when the sun sits
+  // low. Guarded writes — only touches the DOM when the picture moves.
+  let lastWashOpacity = -1;
+  let lastWashX = -1;
+  let lastWashY = -1;
+  function setGlareWash(strength, side) {
+    if (!glareWash) return;
+    const s = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 0;
+    const sd = Number.isFinite(side) ? Math.max(-1, Math.min(1, side)) : 0;
+    // Bloom centre: sun side of the screen, a little above middle.
+    const x = Math.round((50 + sd * 34) * 10) / 10;
+    const y = 40;
+    if (Math.abs(s - lastWashOpacity) < 0.005 && Math.abs(x - lastWashX) < 0.5 && y === lastWashY) return;
+    lastWashOpacity = s;
+    lastWashX = x;
+    lastWashY = y;
+    glareWash.style.opacity = s.toFixed(3);
+    glareWash.style.setProperty('--glare-x', `${x}%`);
+    glareWash.style.setProperty('--glare-y', `${y}%`);
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place
