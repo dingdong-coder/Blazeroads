@@ -58,6 +58,7 @@ import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
 import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
+import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -272,6 +273,7 @@ function swapVehicle() {
   refreshBeam(true);
   lastBrakeFade = brakeFadeTracker.reset(); // a swapped vehicle brings fresh, cold discs with it
   lastTyreTemp = tyreTempTracker.reset(ambientTyreTemp({ ...settings, precipitation: environment.getSurface?.().precipitation })); // …and fresh tyres at the air's warmth
+  lastWindscreen = windscreenTracker.reset(); // …and a clean windscreen
 }
 
 function buildWorld() {
@@ -400,6 +402,15 @@ let lastTyreTemp = tyreTempTracker.state;
 // drives the overlay (ui.setGlareWash), the chip and the assist cap.
 const sunGlareTracker = createSunGlareTracker();
 let lastSunGlare = sunGlareTracker.state;
+// Windscreen rain & snow (windscreen.js): droplets bead up in falling
+// rain (snow settles slower and smears), automatic wipers sweep the
+// glass clear on a schedule that hurries as coverage builds, airflow
+// at pace and tunnel bores dry it. Fed each step in simStep from the
+// scene precipitation; the snapshot swings the 3D wiper blades, draws
+// the through-glass droplet overlay in ui.js, names itself on the HUD
+// and eases every assist's held pace while the glass is buried.
+const windscreenTracker = createWindscreenTracker();
+let lastWindscreen = windscreenTracker.state;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -972,6 +983,12 @@ function simStep(dt) {
   if (assistMode !== 'off') {
     assistCruiseSpeed = glareAssistCap(lastSunGlare?.strength ?? 0, assistCruiseSpeed);
   }
+  // Buried windscreen (windscreen.js): while rain or snow covers the
+  // glass faster than the wipers clear it, every assist eases its
+  // held pace off; the manual driver gets the droplets and the chip.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = windscreenAssistCap(lastWindscreen?.coverage ?? 0, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1323,6 +1340,14 @@ function simStep(dt) {
       inTunnel: !!lastTunnel?.inside,
     });
   }
+  // Windscreen weather (windscreen.js): the glass gathers whatever
+  // is falling — rain beads, snow settles — while airflow at pace
+  // and a tunnel bore's shelter dry it back; the automatic wipers
+  // sweep on their own schedule (the bike has no glass to cover).
+  lastWindscreen = windscreenTracker.update({
+    dt, precipitation: envSurface.precipitation, speedMps: vehicle.speed,
+    inTunnel: !!lastTunnel?.inside, hasWindscreen: settings.vehicle !== 'bike',
+  });
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
       * (lastTyreTemp?.factor ?? 1)
@@ -1793,6 +1818,10 @@ function frame() {
   // car view (slope pitch is handled inside car.js via surface.slope)
   car.update?.(vehicle, dt, { offroad: !vehicle._onRoad, slope: vehicle._slope || 0, wheelGround: vehicle._wheelGround });
   car.setBrake?.(Math.abs(vehicle.brakeVis || 0) > 0.05);
+  // 3D blades show in exterior views; hood/cockpit cameras sit too
+  // close to the glass for them (the canvas blade stands in there).
+  car.setWipers?.(lastWindscreen?.wiperAngleDeg ?? -55,
+    !(rig.mode === 'hood' || rig.mode === 'cockpit'));
 
   // Wheel spray: dust off-road, a rooster tail in water, wet-road mist,
   // winter slush, or burnout/slide smoke on dry tarmac (spray.js decides).
@@ -2050,6 +2079,20 @@ function frame() {
       : 'SUN GLARE AHEAD · MIND THE WASH';
   })() : null);
   ui.setGlareWash?.(started && !paused && hudVisible ? (lastSunGlare?.strength ?? 0) : 0, lastSunGlare?.side ?? 0);
+  // Windscreen chip + through-glass overlay: rain beads (snow settles)
+  // on the glass and the automatic wipers sweep it clear — mild names
+  // the weather on the glass, strong asks for a slower pace until a
+  // sweep or a faster road opens the view (windscreen.js). The droplet
+  // overlay shows only in hood/cockpit views, where the driver looks
+  // through the glass; the 3D blades sweep in every view.
+  ui.setWindscreen?.(started && !paused && lastWindscreen?.level && lastWindscreen.level !== 'none' ? (() => {
+    const noun = lastWindscreen.kind === 'snow' ? 'SNOW' : 'RAIN';
+    return lastWindscreen.strong
+      ? `GLASS BURIED IN ${noun} · EASE OFF FOR VIEW`
+      : `${noun} ON THE GLASS · WIPERS SWEEPING`;
+  })() : null);
+  ui.setRainGlass?.(lastWindscreen,
+    started && !paused && hudVisible && (rig.mode === 'hood' || rig.mode === 'cockpit'));
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
   // bend, its direction and the speed to aim for — "bend ahead" while

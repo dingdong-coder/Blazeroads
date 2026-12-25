@@ -218,6 +218,30 @@ export function createCoach(paintHex = 0x2b6cb0) {
   const dest = box(1.3, 0.32, 0.06, destMat, 0, 2.72, -4.52);
   const door = box(0.05, 1.9, 1.05, glass, 1.26, 1.55, -3.4);
   body.add(shell, skirt, windows, windshield, bumperF, bumperR, roofPod, dest, door);
+  // Windscreen wipers at the base of the tall front glass, tilted
+  // with it; setWipers (windscreen.js) swings them.
+  const wiperSwings = [];
+  const wiperTilts = [];
+  for (const sx of [-0.55, 0.55]) {
+    const tilt = new THREE.Group();
+    tilt.position.set(sx, 1.62, -4.57);
+    tilt.rotation.x = -0.1;
+    const swing = new THREE.Group();
+    const arm = box(0.035, 0.5, 0.025, dark, 0, 0.25, 0);
+    const blade = box(0.44, 0.04, 0.025, dark, 0, 0.5, 0);
+    swing.add(arm, blade);
+    tilt.add(swing);
+    body.add(tilt);
+    wiperSwings.push(swing);
+    wiperTilts.push(tilt);
+  }
+  // `show` mirrors car.js: through-glass cameras use the screen blade.
+  function setWipers(angleDeg, show = true) {
+    const deg = Number.isFinite(angleDeg) ? angleDeg : -55;
+    for (const s of wiperSwings) s.rotation.z = -deg * Math.PI / 180;
+    for (const t of wiperTilts) t.visible = show !== false;
+  }
+  setWipers(-55);
   for (const sx of [-1, 1]) {
     const mirrorArm = box(0.06, 0.06, 0.5, dark, sx * 1.38, 2.55, -4.35);
     const mirror = box(0.08, 0.42, 0.24, dark, sx * 1.4, 2.35, -4.45);
@@ -263,6 +287,7 @@ export function createCoach(paintHex = 0x2b6cb0) {
     headlightAnchors: anchors,
     setPaint(hex) { paint.color.set(hex); },
     setBrake(on) { tailMat.emissiveIntensity = on ? 3.2 : 0.7; },
+    setWipers,
     setHeadlights(on, beam) {
       const intensityScale = beam && Number.isFinite(beam.intensityScale) ? beam.intensityScale : 1;
       const distanceScale = beam && Number.isFinite(beam.distanceScale) ? beam.distanceScale : 1;

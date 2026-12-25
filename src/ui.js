@@ -138,6 +138,8 @@ export function createUI(callbacks) {
   const tyresBadge = byId('tyres-badge');
   const glareBadge = byId('glare-badge');
   const glareWash = byId('sun-glare');
+  const windscreenBadge = byId('windscreen-badge');
+  const rainGlass = byId('rain-glass');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -186,6 +188,8 @@ export function createUI(callbacks) {
     setTyres,
     setGlare,
     setGlareWash,
+    setWindscreen,
+    setRainGlass,
     setJourney,
     setCurve,
     setWildlife,
@@ -969,6 +973,143 @@ export function createUI(callbacks) {
     glareWash.style.opacity = s.toFixed(3);
     glareWash.style.setProperty('--glare-x', `${x}%`);
     glareWash.style.setProperty('--glare-y', `${y}%`);
+  }
+
+  // Windscreen-weather indicator: rain beading or snow settling on
+  // the glass while the automatic wipers work (windscreen.js).
+  // Guarded, like setGlare.
+  let lastWindscreenText = null;
+  function setWindscreen(text) {
+    if (!windscreenBadge) return;
+    if (text == null || text === '') {
+      if (!windscreenBadge.hidden) windscreenBadge.hidden = true;
+      lastWindscreenText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastWindscreenText) {
+      windscreenBadge.textContent = t;
+      lastWindscreenText = t;
+    }
+    windscreenBadge.hidden = false;
+  }
+
+  // Rain/snow on the glass overlay: main passes the windscreen.js
+  // snapshot { coverage, kind, wiperAngleDeg, sweptAngleDeg, wiping }
+  // plus whether a through-glass camera (hood/cockpit) is showing.
+  // Droplets are fixed seeds with individual thresholds, so coverage
+  // reads as more and more of them beading up; droplets inside the
+  // sector the blade has swept this pass are drawn wiped-clear, and
+  // the blade itself sweeps across the bottom of the view. Redraws
+  // are skipped when the picture has not moved. Guarded throughout.
+  const glassDrops = (() => {
+    let s = 987654321;
+    const rnd = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    return Array.from({ length: 230 }, () => ({
+      x: 0.02 + rnd() * 0.96,
+      y: 0.03 + rnd() * 0.94,
+      r: 0.7 + rnd() * 1.9,
+      t: rnd(),
+    }));
+  })();
+  let lastGlassKey = '';
+  function setRainGlass(snap, visible) {
+    if (!rainGlass || !rainGlass.getContext) return;
+    let ctx = null;
+    try { ctx = rainGlass.getContext('2d'); } catch { ctx = null; }
+    if (!ctx) return;
+    const coverage = snap && Number.isFinite(snap.coverage)
+      ? Math.max(0, Math.min(1, snap.coverage)) : 0;
+    const wiping = !!(snap && snap.wiping);
+    const show = !!visible && (coverage > 0.01 || wiping);
+    if (!show) {
+      if (lastGlassKey !== 'off') {
+        lastGlassKey = 'off';
+        ctx.clearRect(0, 0, rainGlass.width, rainGlass.height);
+      }
+      return;
+    }
+    const angle = Number.isFinite(snap.wiperAngleDeg) ? snap.wiperAngleDeg : -55;
+    const swept = Number.isFinite(snap.sweptAngleDeg) ? snap.sweptAngleDeg : angle;
+    const kind = snap.kind === 'snow' ? 'snow' : 'rain';
+    const key = `${Math.round(coverage * 200)}|${Math.round(angle)}|${Math.round(swept)}|${kind}|${window.innerWidth}x${window.innerHeight}`;
+    if (key === lastGlassKey) return;
+    lastGlassKey = key;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const W = Math.round(window.innerWidth * dpr);
+    const H = Math.round(window.innerHeight * dpr);
+    if (rainGlass.width !== W || rainGlass.height !== H) {
+      rainGlass.width = W;
+      rainGlass.height = H;
+    }
+    ctx.clearRect(0, 0, W, H);
+    // Two wiper pivots low on the glass, blades parked to the left.
+    const pivots = [
+      { x: W * 0.30, y: H * 1.10 },
+      { x: W * 0.70, y: H * 1.10 },
+    ];
+    const armLen = H * 0.46;
+    const inSweptSector = (x, y) => {
+      for (const p of pivots) {
+        const dx = x - p.x;
+        const dyUp = p.y - y;
+        if (dyUp <= 0) continue;
+        if (Math.hypot(dx, dyUp) > armLen * 1.25) continue;
+        const deg = Math.atan2(dx, dyUp) * 180 / Math.PI;
+        if (deg >= -55 && deg <= swept) return true;
+      }
+      return false;
+    };
+    for (const d of glassDrops) {
+      if (d.t >= coverage) continue;
+      const x = d.x * W;
+      const y = d.y * H;
+      const cleared = swept > -55 && inSweptSector(x, y);
+      const a = cleared ? 0.12 : 0.55 + d.t * 0.45;
+      const r = d.r * dpr * (kind === 'snow' ? 2.1 : 1.35);
+      if (kind === 'snow') {
+        ctx.fillStyle = `rgba(248,251,255,${(a * 0.75).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(12,22,34,${(a * 0.35).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y + r * 0.35, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(205,228,250,${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x - r * 0.15, y - r * 0.2, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // The blades themselves, sweeping from their park position.
+    if (wiping || coverage > 0.03) {
+      const rad = angle * Math.PI / 180;
+      ctx.strokeStyle = 'rgba(14,17,21,0.72)';
+      ctx.lineCap = 'round';
+      for (const p of pivots) {
+        const ex = p.x + Math.sin(rad) * armLen;
+        const ey = p.y - Math.cos(rad) * armLen;
+        ctx.lineWidth = Math.max(1.5, H * 0.0035);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        // Blade: a short bar across the arm tip, perpendicular to it.
+        const bx = Math.cos(rad) * H * 0.13;
+        const by = Math.sin(rad) * H * 0.13;
+        ctx.lineWidth = Math.max(2, H * 0.006);
+        ctx.beginPath();
+        ctx.moveTo(ex - bx, ey - by);
+        ctx.lineTo(ex + bx, ey + by);
+        ctx.stroke();
+      }
+    }
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

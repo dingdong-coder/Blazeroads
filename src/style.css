@@ -577,6 +577,28 @@ kbd {
   display: none;
 }
 
+.windscreen-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.windscreen-badge[hidden] {
+  display: none;
+}
+
+/* Rain/snow droplets on the windscreen (windscreen.js): drawn on a
+   canvas by ui.setRainGlass in hood/cockpit views; never intercepts
+   pointer input. */
+.rain-glass {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 /* Low-sun glare wash (sunGlare.js): a warm bloom centred on the sun's
    side of the view, positioned by --glare-x/--glare-y from ui.js.
    Opacity is the glare strength; it never intercepts pointer input. */

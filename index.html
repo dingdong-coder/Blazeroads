@@ -14,6 +14,8 @@
 <div id="ui">
   <!-- Low-sun glare wash (sunGlare.js, driven by ui.setGlareWash) -------->
   <div id="sun-glare" class="sun-glare" aria-hidden="true"></div>
+  <!-- Rain/snow on the windscreen glass (windscreen.js, ui.setRainGlass) -->
+  <canvas id="rain-glass" class="rain-glass" aria-hidden="true"></canvas>
 
   <!-- Start screen ------------------------------------------------------->
   <section id="start-screen" class="start-screen">
@@ -93,6 +95,7 @@
       <span id="brakes-badge" class="chip brakes-badge" hidden>BRAKES HOT</span>
       <span id="tyres-badge" class="chip tyres-badge" hidden>TYRES COLD</span>
       <span id="glare-badge" class="chip glare-badge" hidden>SUN GLARE</span>
+      <span id="windscreen-badge" class="chip windscreen-badge" hidden>RAIN ON GLASS</span>
     </div>
 
     <div id="dock" class="dock">

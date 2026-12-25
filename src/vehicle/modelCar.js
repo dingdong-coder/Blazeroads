@@ -39,6 +39,41 @@ export function createModelCar(paintHex = 0xb3392e) {
   const fallback = createCar(paintHex);
   group.add(fallback.group);
 
+  // Wipers for the GLB body (the procedural fallback carries its own
+  // in car.js). Hidden until the model arrives and the fallback —
+  // with its own wipers — is swapped out. Pivots sit at the base of
+  // the 458's windscreen, tilted back with the glass.
+  const glbWipers = new THREE.Group();
+  const glbWiperSwings = [];
+  {
+    const armMat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.7, metalness: 0.2 });
+    for (const sx of [-0.36, 0.36]) {
+      const tilt = new THREE.Group();
+      tilt.position.set(sx, 0.88, -1.08);
+      tilt.rotation.x = 0.48;
+      const swing = new THREE.Group();
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.44, 0.015), armMat);
+      arm.position.y = 0.22;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.02), armMat);
+      blade.position.y = 0.44;
+      swing.add(arm, blade);
+      tilt.add(swing);
+      glbWipers.add(tilt);
+      glbWiperSwings.push(swing);
+    }
+  }
+  glbWipers.visible = false;
+  group.add(glbWipers);
+  let glbLoaded = false;
+  // Hidden in hood/cockpit views (see car.js): the through-glass
+  // cameras sit too close to the blades for real-scale geometry.
+  function setGlbWipers(angleDeg, show = true) {
+    const deg = Number.isFinite(angleDeg) ? angleDeg : -55;
+    for (const s of glbWiperSwings) s.rotation.z = -deg * Math.PI / 180;
+    glbWipers.visible = glbLoaded && show !== false;
+  }
+  setGlbWipers(-55);
+
   let model = null; // { root, wheels:[{spin,steer,front}], bodyMat, tailMat, headMat, spots }
   let rollCur = 0, pitchCur = 0, clock = 0;
 
@@ -98,6 +133,8 @@ export function createModelCar(paintHex = 0xb3392e) {
     model = { root, wheels, bodyMat, tailMat, headMat, spots };
     group.remove(fallback.group);
     group.add(root);
+    glbLoaded = true;
+    glbWipers.visible = true;
     if (api._lightsOn) api.setHeadlights(true, api._beam);
   }).catch((err) => {
     console.warn('[blazeroads] ferrari.glb failed to load, keeping procedural coupe:', err);
@@ -115,6 +152,10 @@ export function createModelCar(paintHex = 0xb3392e) {
     setBrake(on) {
       fallback.setBrake?.(on);
       if (model?.tailMat) model.tailMat.emissiveIntensity = on ? 3.0 : 0.8;
+    },
+    setWipers(angleDeg, show) {
+      fallback.setWipers?.(angleDeg, show);
+      setGlbWipers(angleDeg, show);
     },
     setHeadlights(on, beam) {
       api._lightsOn = on;

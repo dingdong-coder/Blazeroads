@@ -153,6 +153,38 @@ export function createCar(paintHex = 0xb3392e) {
   addBody(new THREE.BoxGeometry(0.06, 0.2, 0.1), trimMat, 0.55, 0.98, 2.08);
   addBody(new RoundedBoxGeometry(1.5, 0.05, 0.32, 2, 0.02), paintMat, 0, 1.09, 2.06, 0.08);
 
+  // ----- Windscreen wipers ----------------------------------------------------
+  // Two arms pivoted at the base of the glasshouse front face, tilted
+  // back with the glass; setWipers (windscreen.js) swings them.
+  const wiperSwings = [];
+  const wiperTilts = [];
+  for (const sx of [-0.42, 0.42]) {
+    const tilt = new THREE.Group();
+    tilt.position.set(sx, 0.9, -0.76);
+    tilt.rotation.x = 0.22;
+    const swing = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.42, 0.015), trimMat);
+    arm.position.y = 0.21;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.02), trimMat);
+    blade.position.y = 0.42;
+    swing.add(arm, blade);
+    tilt.add(swing);
+    bodyOffset.add(tilt);
+    wiperSwings.push(swing);
+    wiperTilts.push(tilt);
+  }
+  // `show` is false in hood/cockpit views: the cockpit camera sits a
+  // hand's breadth behind this glass, where a real-scale blade would
+  // fill the lens — the screen-space blade in ui.js stands in there.
+  function setWipers(angleDeg, show = true) {
+    const deg = Number.isFinite(angleDeg) ? angleDeg : -55;
+    // Positive rotation.z tips the arm's +y toward the car's left, so
+    // the windscreen.js park angle (−55°) lands the blades low-left.
+    for (const s of wiperSwings) s.rotation.z = -deg * Math.PI / 180;
+    for (const t of wiperTilts) t.visible = show !== false;
+  }
+  setWipers(-55);
+
   // ----- Wheels -------------------------------------------------------------
   // Cylinder axis is Y; rotateZ(π/2) puts the axle along X so the spin
   // group can rotate about X.
@@ -302,5 +334,5 @@ export function createCar(paintHex = 0xb3392e) {
     }
   }
 
-  return { group, setPaint, setBrake, setHeadlights, headlightAnchors, update };
+  return { group, setPaint, setBrake, setHeadlights, setWipers, headlightAnchors, update };
 }

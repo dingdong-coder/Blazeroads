@@ -261,6 +261,15 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   pace and step clear of a narrow pile on their own. Pure logic
   (`driftSuitability`, `driftLayout`, `computeDrift`,
   `driftAvoidance`) in `src/world/drifts.js` with unit tests.
+- **Windscreen rain & snow** — rain now beads on the glass you look
+  through (snow settles slower and smears): automatic wipers sweep it
+  clear on a schedule that hurries as coverage builds, airflow at
+  pace and tunnel bores dry it, and the assists ease their pace while
+  the glass stays buried (`RAIN ON THE GLASS` chip; droplet overlay
+  in hood/cockpit views, animated 3D blades on the coupe and coach
+  in exterior views). Pure logic (`createWindscreenTracker`,
+  `windscreenAssistCap`) in `src/vehicle/windscreen.js` with unit
+  tests.
 - **Low-sun glare** — turn nose-into a low sunrise or sunset sun and
   the windscreen blooms out warm from the sun's side (`SUN GLARE`
   chip), with the assists easing their pace off while the wash

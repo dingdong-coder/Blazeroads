@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Windscreen rain and snow**: the glass the driver actually looks
+  through now collects the weather instead of staying spotless in a
+  cloudburst — rain beads up over seconds at a standstill (snow
+  settles slower and smears), automatic wipers sweep it clear on a
+  schedule that hurries from intermittent through low to high as the
+  coverage builds, airflow at pace strips droplets away, and a tunnel
+  bore shelters the glass while the warm cab dries it. In hood and
+  cockpit views a droplet overlay draws the beading glass with the
+  swept sector wiped clear and the blade sweeping across it, while in
+  exterior views the coupe and coach carry real animated wiper blades
+  on their windscreens (the bike has no glass to cover), and a HUD chip
+  names the build-up (`RAIN ON THE GLASS · WIPERS SWEEPING`, escalating
+  to `GLASS BURIED IN RAIN · EASE OFF FOR VIEW` while the view is
+  covered). Every assist holds a gentler pace while the glass stays
+  buried, and a vehicle swap arrives on clean glass. The pure coverage
+  and wiper-schedule model lives in `src/vehicle/windscreen.js`
+  (`createWindscreenTracker`, `windscreenAssistCap`) with unit tests,
+  fed each step in `src/main.js` from the scene's precipitation, and
+  rendered by `ui.setRainGlass` in `src/ui.js` plus the 3D blades in
+  `src/vehicle/modelCar.js`, `src/vehicle/car.js` and
+  `src/vehicle/vehicles.js`.
 - **Low-sun glare**: driving nose-into a low, bright sun now washes
   the windscreen out for the first time, so a sunrise or sunset bend
   that turns you toward the light blooms a warm wash across the view
