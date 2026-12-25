@@ -2,6 +2,26 @@
 
 ## Latest Changes
 
+- **Tyre temperature**: the tyres now keep a warmth tally for the first
+  time, so the first bend of a drive no longer asks more of cold rubber
+  than cold rubber can give: every vehicle starts on tyres at whatever
+  warmth the scene's air holds (mild after a summer midday, wooden on a
+  winter night, settled offworld), and while cold the rubber hands back
+  only part of the road's grip — down to 86% at stone-cold — until
+  rolling flex, steering load and throttle or brake work bring it in,
+  fastest on a bike and slowest in the heavy coach, while sitting
+  parked at a viewpoint lets the warmth leak back out to the air. A
+  `TYRES COLD · EASE IN FOR THE FIRST BENDS` chip names the missing
+  grip and `TYRES WARMING · BUILDING GRIP` follows it in, every assist
+  holds a gentler pace (up to 15% less) on stone-cold rubber, the curve
+  advisory asks for slower first corners, a reset back onto the road
+  keeps the same warm tyres, and a vehicle swap arrives on fresh rubber
+  at the air's warmth. The pure warmth model lives in
+  `src/vehicle/tyreTemp.js` (`ambientTyreTemp`, `tyreGripFactor`,
+  `tyreTempLevel`, `tyreWarmingRate`, `tyreAssistCap`,
+  `createTyreTempTracker`) with unit tests, is fed the commanded inputs
+  each step in `src/main.js`, and folds its grip factor into the
+  dynamics surface and the curve advisory there.
 - **Brake fade**: the brake discs now keep a heat tally for the first
   time, so the hundredth stop on a long winding descent no longer
   bites like the first — every braking application pours heat in

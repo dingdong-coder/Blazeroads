@@ -56,6 +56,7 @@ import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability,
 import { createDrifts } from './world/driftView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
+import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -269,6 +270,7 @@ function swapVehicle() {
   beamRequested = wasBeam; // keep off/dipped/main across the swap
   refreshBeam(true);
   lastBrakeFade = brakeFadeTracker.reset(); // a swapped vehicle brings fresh, cold discs with it
+  lastTyreTemp = tyreTempTracker.reset(ambientTyreTemp({ ...settings, precipitation: environment.getSurface?.().precipitation })); // …and fresh tyres at the air's warmth
 }
 
 function buildWorld() {
@@ -379,6 +381,16 @@ let lastPotholeAvoidance = null;
 // the assists' cruise pace, and the hot-brake squeal in the tyres.
 const brakeFadeTracker = createBrakeFadeTracker();
 let lastBrakeFade = brakeFadeTracker.state;
+// Tyre temperature (tyreTemp.js): the rubber's warmth tally — tyres
+// start at the scene air's warmth, rolling flex (with steering and
+// pedal work) wakes them, standing still cools them back, and while
+// cold they hand back only part of the road's grip. Fed each step in
+// simStep just before the dynamics surface is built; the snapshot
+// drives that grip fold, the assists' cold-rubber pace cap and the
+// HUD chip. A reset back onto the road keeps the same tyres warm;
+// only a vehicle swap arrives on fresh rubber.
+const tyreTempTracker = createTyreTempTracker(ambientTyreTemp(settings));
+let lastTyreTemp = tyreTempTracker.state;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -564,6 +576,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastPotholeAvoidance = null;
   potholeTracker.reset(); // …nor thud for landing in fresh tarmac
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
+  // Tyre warmth deliberately survives the reset: same tyres, same drive (tyreTemp.js).
   lastCurveAdvisory = null; // …nor keep warning about the old bend
   wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
   lastWildlife = null;
@@ -937,6 +950,12 @@ function simStep(dt) {
   if (assistMode !== 'off') {
     assistCruiseSpeed = brakeFadeAssistCap(lastBrakeFade?.heat ?? 0, assistCruiseSpeed);
   }
+  // Cold tyres (tyreTemp.js): on stone-cold rubber every assist holds
+  // a gentler pace until rolling work brings the tyres in; the manual
+  // driver just feels the missing grip and gets the HUD chip.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = tyreAssistCap(lastTyreTemp?.temp ?? 1, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1266,8 +1285,19 @@ function simStep(dt) {
     vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
     suitability: iceSuitability,
   }) : null;
+  // Tyre temperature (tyreTemp.js): rolling flex, steering load and
+  // pedal work warm the rubber toward grip; standing still cools it
+  // back toward the scene air. Fed the commanded inputs before the
+  // surface below so this step already feels this step's warmth —
+  // cold rubber sheds up to 14% of the road's grip whatever the road.
+  lastTyreTemp = tyreTempTracker.update({
+    dt, speedMps: vehicle.speed, steer, throttle, brake, handbrake,
+    vehicle: settings.vehicle, onRoad: g.onRoad,
+    ambientTemp: ambientTyreTemp({ ...settings, precipitation: envSurface.precipitation }),
+  });
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
+      * (lastTyreTemp?.factor ?? 1)
       * (1 - RUMBLE_GRIP_CUT * rumbleStrength) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
       * (lastPothole ? 1 - lastPothole.gripCut : 1)
       * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
@@ -1973,6 +2003,14 @@ function frame() {
       ? 'BRAKES HOT · FADED — EASE OFF TO COOL'
       : 'BRAKES WARM · EASE OFF TO COOL';
   })() : null);
+  // Cold-tyre chip: stone-cold rubber names the missing grip while
+  // the first bends are rolled into gently; warming while honest
+  // rolling brings the tyres in (tyreTemp.js).
+  ui.setTyres?.(started && !paused && lastTyreTemp && !lastTyreTemp.warm ? (() => {
+    return lastTyreTemp.cold
+      ? 'TYRES COLD · EASE IN FOR THE FIRST BENDS'
+      : 'TYRES WARMING · BUILDING GRIP';
+  })() : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
   // bend, its direction and the speed to aim for — "bend ahead" while
@@ -1983,7 +2021,7 @@ function frame() {
   lastCurveAdvisory = (started && !paused && assistMode !== 'autodrive' && assistMode !== 'autosteer')
     ? computeCurveAdvisory({
       s: carS, speedMps: vehicle.speed, road,
-      grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
+      grip: (environment.getSurface?.().grip ?? 1) * settings.gripFactor * (lastTyreTemp?.factor ?? 1) * (lastPuddle ? 1 - lastPuddle.gripCut : 1)
         * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
         * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
         * (lastFord?.inside ? 1 - lastFord.gripCut : 1)
@@ -2184,6 +2222,7 @@ function frame() {
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
         brakeFade: lastBrakeFade,
+        tyreTemp: lastTyreTemp,
         ambience: lastAmbience,
         journey: lastJourney,
         journeyMilestones: journeyTracker.milestones,

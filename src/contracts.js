@@ -308,6 +308,26 @@ export const BIOME_NAMES = ["hills", "offworld"];
 // renders parapets/piers/rivers via bridgeView.js, and props.js keeps
 // trees/rocks/fences/houses off the spans (as with tunnels).
 //
+// ---- Tyre temperature (src/vehicle/tyreTemp.js, PURE) -----------------------
+// ambientTyreTemp({season, timeOfDay, weather, location?, precipitation?})
+//   → 0..1 warmth of the scene air (summer midday mild, winter night 0,
+//   offworld settled at 0.3).
+// tyreGripFactor(temp) → 0.86..1 grip multiplier (full at temp ≥ 0.8).
+// tyreTempLevel(temp) → 'cold' | 'warming' | 'warm'.
+// tyreWarmingRate({speedMps, steer?, throttle?, brake?, handbrake?,
+//   vehicle?, onRoad?}) → warmth/s (0 standing still; steering/pedal
+//   work adds; bike wakes fastest, coach slowest).
+// tyreAssistCap(temp, cruiseMps) → cruise pace on cold rubber (full
+//   once warming, −15% at stone-cold, 10 m/s floor).
+// createTyreTempTracker(initialTemp?) → { update({dt, speedMps, steer,
+//   throttle, brake, ambientTemp, ...}) → {temp, factor, gripCut,
+//   level, cold, warming, warm, ambientTemp}, reset(temp?), state }.
+// main feeds it the commanded inputs + scene ambient each step before
+// building the dynamics surface (grip folds in `factor`), caps assist
+// cruise by tyreAssistCap, shows ui.setTyres while cold/warming, and
+// resets it to the air's warmth only on a vehicle swap (an R reset
+// keeps the same warm tyres).
+
 // ---- Camera (src/camera.js, imports three) ----------------------------------
 // createCameraRig(camera, { groundAt }) → {
 //   mode, cycleMode(), setMode(m), update(dt, state, extras?), reset(),

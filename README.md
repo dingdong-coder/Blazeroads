@@ -261,6 +261,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   pace and step clear of a narrow pile on their own. Pure logic
   (`driftSuitability`, `driftLayout`, `computeDrift`,
   `driftAvoidance`) in `src/world/drifts.js` with unit tests.
+- **Tyre temperature** — the rubber now wakes up gradually: tyres start
+  at the scene air's warmth (mild on a summer midday, wooden on a winter
+  night), shed up to 14% of their grip while cold (`TYRES COLD` chip),
+  and come in within half a minute of rolling flex, steering and pedal
+  work — while sitting parked at a viewpoint lets them cool again. The
+  assists hold a gentler pace on stone-cold rubber. Pure logic
+  (`ambientTyreTemp`, `tyreGripFactor`, `tyreWarmingRate`,
+  `tyreAssistCap`) in `src/vehicle/tyreTemp.js` with unit tests.
 - **Brake fade** — the discs now heat under repeated braking (hardest
   downhill and in the heavy coach) and cool in airflow at pace: ride
   the middle pedal down a long winding descent and the bite fades to

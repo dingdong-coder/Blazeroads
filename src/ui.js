@@ -135,6 +135,7 @@ export function createUI(callbacks) {
   const fordBadge = byId('ford-badge');
   const driftBadge = byId('drift-badge');
   const brakesBadge = byId('brakes-badge');
+  const tyresBadge = byId('tyres-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -180,6 +181,7 @@ export function createUI(callbacks) {
     setFord,
     setDrift,
     setBrakes,
+    setTyres,
     setJourney,
     setCurve,
     setWildlife,
@@ -903,6 +905,25 @@ export function createUI(callbacks) {
       lastBrakesText = t;
     }
     brakesBadge.hidden = false;
+  }
+
+  // Cold-tyre indicator: main shows it while the rubber runs cold or
+  // warming (tyreTemp.js) — cold at stone-cold, warming while honest
+  // rolling brings it in. Guarded, like setBrakes.
+  let lastTyresText = null;
+  function setTyres(text) {
+    if (!tyresBadge) return;
+    if (text == null || text === '') {
+      if (!tyresBadge.hidden) tyresBadge.hidden = true;
+      lastTyresText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastTyresText) {
+      tyresBadge.textContent = t;
+      lastTyresText = t;
+    }
+    tyresBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place
