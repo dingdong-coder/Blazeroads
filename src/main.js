@@ -55,6 +55,7 @@ import { createFords } from './world/fordView.js';
 import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability, driftKind as computeDriftKind, driftLabel, nextDrift, driftAvoidance, DRIFT_ASSIST_M } from './world/drifts.js';
 import { createDrifts } from './world/driftView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
+import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -267,6 +268,7 @@ function swapVehicle() {
   car.update?.(vehicle, 0, { offroad: false, slope: 0 });
   beamRequested = wasBeam; // keep off/dipped/main across the swap
   refreshBeam(true);
+  lastBrakeFade = brakeFadeTracker.reset(); // a swapped vehicle brings fresh, cold discs with it
 }
 
 function buildWorld() {
@@ -368,6 +370,15 @@ let lastPothole = null;
 let potholeHits = 0;
 let lastPotholeHit = null;
 let lastPotholeAvoidance = null;
+// Brake fade (brakeFade.js): the discs' heat tally — hard braking at
+// pace pours heat in, airflow at speed cools it back out, and past
+// the warm band the pedal the driver/assist asks for is scaled down
+// before it reaches the tyres (the handbrake, a separate mechanism,
+// is never faded). The tracker is fed the commanded brake each step
+// in simStep; the snapshot drives the HUD chip, the accept cap on
+// the assists' cruise pace, and the hot-brake squeal in the tyres.
+const brakeFadeTracker = createBrakeFadeTracker();
+let lastBrakeFade = brakeFadeTracker.state;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -552,6 +563,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastPotholeHit = null;
   lastPotholeAvoidance = null;
   potholeTracker.reset(); // …nor thud for landing in fresh tarmac
+  lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
   lastCurveAdvisory = null; // …nor keep warning about the old bend
   wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
   lastWildlife = null;
@@ -919,6 +931,12 @@ function simStep(dt) {
   // Average-speed checks: an assist holding cruise through a signed
   // stretch respects its limit (the driver in manual gets the chip).
   let assistCruiseSpeed = cruiseSpeed;
+  // Cooked brakes (brakeFade.js): while the discs cool, every assist
+  // eases its held pace off so braking stays gentle and short until
+  // the bite comes back; the manual driver just gets the longer pedal.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = brakeFadeAssistCap(lastBrakeFade?.heat ?? 0, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1276,7 +1294,16 @@ function simStep(dt) {
       + (g.onRoad && lastFord?.inside ? lastFord.currentAccelMps2 : 0),
   };
   const prevSpeed = vehicle.speed;
-  stepVehicle(vehicle, { throttle, brake, steer, boost, handbrake }, dt, surface);
+  // Brake fade (brakeFade.js): the commanded pedal pours heat into
+  // the discs (hardest downhill at pace); past the warm band only a
+  // shrinking fraction of it reaches the tyres, so a long descent
+  // ridden on the brakes asks for a rest — or the handbrake, which
+  // is a separate mechanism and never fades.
+  lastBrakeFade = brakeFadeTracker.update({
+    dt, brake, speedMps: vehicle.speed, slope: g.slope, vehicle: settings.vehicle,
+  });
+  const effectiveBrake = brake * lastBrakeFade.factor;
+  stepVehicle(vehicle, { throttle, brake: effectiveBrake, steer, boost, handbrake }, dt, surface);
 
   // ground the car (dynamics is planar; height comes from road/terrain)
   const g2 = groundInfo(vehicle.x, vehicle.z, vehicle.heading, carS);
@@ -1776,7 +1803,9 @@ function frame() {
         : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
-      screech: clamp(Math.abs(vehicle.latSpeed || 0) / 8, 0, 1),
+      // Hot discs squeal under the pads while braking (brakeFade.js);
+      // it rides the same tyre-screech timbre as a sliding tyre.
+      screech: clamp(Math.max(Math.abs(vehicle.latSpeed || 0) / 8, lastBrakeFade?.squeal || 0), 0, 1),
       draft: draftStrength,
       gust: started && !paused && lastGust ? lastGust.strength : 0,
     });
@@ -1936,6 +1965,14 @@ function frame() {
     return `${label} AHEAD · IN ${Math.round(lastDriftAhead.distanceM)}m`;
   })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
+  // Brake-fade chip: warm discs warn while there is still full bite
+  // to lose; hot discs name the fade while the pedal runs long —
+  // easing off at pace cools them back down (brakeFade.js).
+  ui.setBrakes?.(started && !paused && lastBrakeFade?.warm ? (() => {
+    return lastBrakeFade.hot
+      ? 'BRAKES HOT · FADED — EASE OFF TO COOL'
+      : 'BRAKES WARM · EASE OFF TO COOL';
+  })() : null);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
   // bend, its direction and the speed to aim for — "bend ahead" while
@@ -2146,6 +2183,7 @@ function frame() {
         rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
+        brakeFade: lastBrakeFade,
         ambience: lastAmbience,
         journey: lastJourney,
         journeyMilestones: journeyTracker.milestones,

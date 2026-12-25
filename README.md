@@ -261,6 +261,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   pace and step clear of a narrow pile on their own. Pure logic
   (`driftSuitability`, `driftLayout`, `computeDrift`,
   `driftAvoidance`) in `src/world/drifts.js` with unit tests.
+- **Brake fade** — the discs now heat under repeated braking (hardest
+  downhill and in the heavy coach) and cool in airflow at pace: ride
+  the middle pedal down a long winding descent and the bite fades to
+  as little as 62% (`BRAKES HOT` chip, squealing pads), easing off at
+  speed brings it back within seconds, and the handbrake never fades.
+  The assists ease their cruise pace off while the brakes cool. Pure
+  logic (`brakeHeatingRate`, `brakeFadeFactor`, `brakeFadeAssistCap`)
+  in `src/vehicle/brakeFade.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

@@ -134,6 +134,7 @@ export function createUI(callbacks) {
   const rockfallBadge = byId('rockfall-badge');
   const fordBadge = byId('ford-badge');
   const driftBadge = byId('drift-badge');
+  const brakesBadge = byId('brakes-badge');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -178,6 +179,7 @@ export function createUI(callbacks) {
     setRockfall,
     setFord,
     setDrift,
+    setBrakes,
     setJourney,
     setCurve,
     setWildlife,
@@ -882,6 +884,25 @@ export function createUI(callbacks) {
       lastDriftText = t;
     }
     driftBadge.hidden = false;
+  }
+
+  // Brake-fade indicator: main shows it while the discs run warm or
+  // hot under repeated braking (brakeFade.js) — warm while the pedal
+  // still bites in full, hot once the bite fades. Guarded, like setDrift.
+  let lastBrakesText = null;
+  function setBrakes(text) {
+    if (!brakesBadge) return;
+    if (text == null || text === '') {
+      if (!brakesBadge.hidden) brakesBadge.hidden = true;
+      lastBrakesText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBrakesText) {
+      brakesBadge.textContent = t;
+      lastBrakesText = t;
+    }
+    brakesBadge.hidden = false;
   }
 
   // Journey-milestone indicator: main shows it briefly (with the place

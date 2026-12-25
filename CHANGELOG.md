@@ -2,6 +2,28 @@
 
 ## Latest Changes
 
+- **Brake fade**: the brake discs now keep a heat tally for the first
+  time, so the hundredth stop on a long winding descent no longer
+  bites like the first — every braking application pours heat in
+  proportion to pedal pressure × road speed (harder downhill, where
+  the same pedal also holds back gravity, and hardest in a heavy
+  coach), while airflow at pace cools the discs back down within
+  seconds of easing off. Past the warm band the pedal the driver or
+  an assist asks for is scaled down before it reaches the tyres —
+  to no less than 62% of what was requested — a synthesised squeal
+  sounds under hot pads while braking at rolling speed, and a HUD
+  chip warns `BRAKES WARM` while the bite is still whole and
+  `BRAKES HOT · FADED — EASE OFF TO COOL` once it has faded, so a
+  descent becomes a thing to read and rest the brakes on rather
+  than a pedal to ride. Every assist eases its held cruise pace off
+  by up to 30% while the discs cool, the handbrake stays at full
+  strength throughout (it is a separate rear mechanism), and a
+  reset or vehicle swap arrives on fresh cold discs. The pure heat
+  model lives in `src/vehicle/brakeFade.js` (`brakeHeatingRate`,
+  `brakeFadeFactor`, `brakeFadeAssistCap`,
+  `createBrakeFadeTracker`) with unit tests, is fed the commanded
+  pedal each step in `src/main.js`, and squeals through the existing
+  tyre-screech channel in `src/audio.js`.
 - **Slow farm tractors**: two of the same-direction traffic slots are
   now tractors (boxy haulers carrying glowing crystal shards offworld)
   that putter along at 23–34 km/h with a loaded trailer — round hay

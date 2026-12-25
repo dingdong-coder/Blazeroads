@@ -544,6 +544,17 @@ kbd {
   display: none;
 }
 
+.brakes-badge {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+  font-weight: 700;
+}
+
+.brakes-badge[hidden] {
+  display: none;
+}
+
 .journey-badge {
   background: var(--accent-soft);
   border-color: rgba(255, 180, 84, 0.65);
