@@ -75,6 +75,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   worth following or overtaking. Honk at one and it edges toward the
   verge instead of speeding away. Pure logic (`isTractorIndex`,
   `tractorCruiseMps`) in `src/vehicle/tractors.js` with unit tests.
+- **Cyclists sharing the road** — two same-direction slots are now
+  cyclists (hover-skimmer riders offworld) pedalling along the verge
+  at 14–22 km/h, weaving and leaning as their legs turn: the slowest,
+  narrowest leader on the road, queued behind by traffic and followed
+  or passed wide by Autodrive, with their narrow width honoured by
+  the collision so a roomy pass never clips them. Honk at one and it
+  wobbles to the verge instead of speeding away, and the HUD names
+  the next rider ahead (`CYCLIST AHEAD · IN 120m`). Pure logic
+  (`isCyclistIndex`, `cyclistCruiseMps`, `cyclistPose`,
+  `nearestCyclistAhead`) in `src/vehicle/cyclists.js` with unit tests.
 - **Solid traffic** — traffic cars are finally as solid as they look:
   clip one and the car eases out to just touching instead of ghosting
   through — matched to the leader's pace in a rear-end bump, slowed

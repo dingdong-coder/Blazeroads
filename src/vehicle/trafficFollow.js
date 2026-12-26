@@ -20,6 +20,7 @@
 //   leader stops dead or a follower's brakes are (relatively) weak.
 
 import { tractorHornCruiseMps } from './tractors.js';
+import { cyclistHornCruiseMps } from './cyclists.js';
 
 export const TRAFFIC_FOLLOW = {
   minGapM: 4,       // bumper gap wanted when stopped behind a leader
@@ -85,10 +86,14 @@ export function desiredGapM(speed) {
 // pulls away faster than its cruise for a few seconds, then settles back.
 // A tractor (kind 'tractor', tractors.js) has no such pace to give: it
 // lifts only a little and makes its concession sideways instead —
-// applyHornReaction also sets its edgeT so it hugs the verge.
+// applyHornReaction also sets its edgeT so it hugs the verge. A cyclist
+// (kind 'cyclist', cyclists.js) has even less to give: legs are legs, so
+// its pace does not rise at all and it makes the whole concession
+// sideways, wobbling as it goes.
 export function effectiveCruiseMps(a) {
   const cruise = agentCruise(a);
   if (finiteOr(a?.hornT, 0) > 0) {
+    if (a?.kind === 'cyclist') return cyclistHornCruiseMps(cruise);
     if (a?.kind === 'tractor') return tractorHornCruiseMps(cruise);
     const boosted = cruise * TRAFFIC_FOLLOW.hornBoostMul + TRAFFIC_FOLLOW.hornBoostAddMps;
     return Math.min(boosted, Math.max(cruise, TRAFFIC_FOLLOW.hornMaxSpeedMps));
@@ -139,8 +144,9 @@ export function applyHornReaction(agents, honk) {
     sameBest.hornT = Math.max(finiteOr(sameBest.hornT, 0), TRAFFIC_FOLLOW.hornDurationS);
     // A honked tractor edges toward its verge (traffic.js applies the
     // same edge offset it uses for oncoming cars) so the gap it makes
-    // is beside it, not ahead of it.
-    if (sameBest.kind === 'tractor') {
+    // is beside it, not ahead of it. A honked cyclist does the same —
+    // and wobbles harder while it does (cyclists.js startled pose).
+    if (sameBest.kind === 'tractor' || sameBest.kind === 'cyclist') {
       sameBest.edgeT = Math.max(finiteOr(sameBest.edgeT, 0), TRAFFIC_FOLLOW.hornDurationS);
     }
     reacted++;

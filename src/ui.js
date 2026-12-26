@@ -141,6 +141,7 @@ export function createUI(callbacks) {
   const windscreenBadge = byId('windscreen-badge');
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
+  const cyclistBadge = byId('cyclist-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
@@ -188,6 +189,7 @@ export function createUI(callbacks) {
     setFord,
     setDrift,
     setCattleGrid,
+    setCyclist,
     setBrakes,
     setTyres,
     setGlare,
@@ -920,6 +922,25 @@ export function createUI(callbacks) {
       lastCattleGridText = t;
     }
     cattleGridBadge.hidden = false;
+  }
+
+  // Cyclist indicator: main names the next rider ahead with its pace
+  // while approaching, so the slow leader on the verge is a person to
+  // give room to, not a surprise (cyclists.js). Guarded, like setCattleGrid.
+  let lastCyclistText = null;
+  function setCyclist(text) {
+    if (!cyclistBadge) return;
+    if (text == null || text === '') {
+      if (!cyclistBadge.hidden) cyclistBadge.hidden = true;
+      lastCyclistText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastCyclistText) {
+      cyclistBadge.textContent = t;
+      lastCyclistText = t;
+    }
+    cyclistBadge.hidden = false;
   }
 
   // Brake-fade indicator: main shows it while the discs run warm or

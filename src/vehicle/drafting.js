@@ -52,8 +52,11 @@ export function computeDraft(player, agents, out) {
     const a = agents[i];
     if (!a || !Number.isFinite(a.s)) continue;
     // Same-direction cars only: an oncoming car has no wake to ride.
+    // A cyclist (cyclists.js) is tucked behind nobody's tow either —
+    // a bicycle punches no car-sized hole in the air.
     const dir = a.dir === undefined ? 1 : a.dir;
     if (!(dir > 0)) continue;
+    if (a.kind === 'cyclist') continue;
     const aLen = Math.max(1, finiteOr(a.length, DEFAULT_LENGTH));
     const gapM = (a.s - pS) - (pLen + aLen) / 2; // bumper-to-bumper
     if (gapM < 0 || gapM > ZERO_GAP_M) continue;

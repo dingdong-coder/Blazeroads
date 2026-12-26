@@ -10,6 +10,10 @@ import { createRNG } from '../world/rng.js';
 import { stepTrafficAgents, clearRespawnS, applyHornReaction, hornEdgeOffsetM } from './trafficFollow.js';
 import { beamOpacity, lampGlow } from './trafficLights.js';
 import { isTractorIndex, tractorCruiseMps, TRACTOR_LENGTH_M } from './tractors.js';
+import {
+  isCyclistIndex, cyclistCruiseMps, cyclistPose,
+  CYCLIST_LENGTH_M, CYCLIST_WIDTH_M, CYCLIST_LANE_M,
+} from './cyclists.js';
 
 // Fake headlight beam length (m). The cone is additive and unlit, so it
 // costs no real lights; trafficLights.js decides how visible it is.
@@ -209,6 +213,151 @@ function makeTractor(rng, offworld) {
   return { group, wheels, length: TRACTOR_LENGTH_M, tailMat, headMat, beam, beamMat, beaconMat };
 }
 
+// A cyclist (cyclists.js) modelled facing -z like the cars, so the
+// lane/heading code is shared. In the hills: a bicycle (two torus
+// wheels, a tube frame) under a rider whose legs pedal in update()
+// and whose whole body leans with the weave. Offworld the bicycle
+// becomes a hover skimmer — a glowing board under a standing rider —
+// but the pace, weave and lamps are the same. One head lamp and one
+// rear lamp: the pair a driver behind actually reads after dark.
+const CYCLIST_PAINTS = [0xc0392b, 0x2471a3, 0x229954, 0xd4ac0d, 0x7d3c98];
+const RIDER_KITS = [0xe67e22, 0x2980b9, 0x27ae60, 0xca6f1e, 0xc0392b];
+
+function makeCyclist(rng, offworld) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  const paint = new THREE.MeshStandardMaterial({
+    color: offworld ? 0x8fd8d2 : CYCLIST_PAINTS[rng.int(CYCLIST_PAINTS.length)],
+    roughness: 0.4, metalness: offworld ? 0.6 : 0.35,
+    emissive: offworld ? 0x1f8a7a : 0x000000, emissiveIntensity: offworld ? 0.55 : 0,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.6, metalness: 0.5 });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.95 });
+  const kitMat = new THREE.MeshStandardMaterial({ color: RIDER_KITS[rng.int(RIDER_KITS.length)], roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98e6a, roughness: 0.8 });
+  const wheels = [];
+  function tube(x1, y1, z1, x2, y2, z2, r, mat) {
+    const a = new THREE.Vector3(x1, y1, z1);
+    const b = new THREE.Vector3(x2, y2, z2);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+    m.position.copy(a).lerp(b, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    m.castShadow = true;
+    group.add(m);
+    return m;
+  }
+
+  let pedalL = null;
+  let pedalR = null;
+  if (!offworld) {
+    // Bicycle: torus wheels on the centreline, a diamond tube frame.
+    const wheelGeo = new THREE.TorusGeometry(0.33, 0.035, 10, 24);
+    wheelGeo.rotateY(Math.PI / 2);
+    for (const z of [-0.55, 0.55]) {
+      const w = new THREE.Mesh(wheelGeo, tyreMat);
+      w.position.set(0, 0.34, z);
+      w.userData.radius = 0.34;
+      w.castShadow = true;
+      group.add(w);
+      wheels.push(w);
+    }
+    tube(0, 0.34, -0.55, 0, 0.78, -0.28, 0.03, paint);   // fork
+    tube(0, 0.78, -0.28, 0, 0.92, 0.06, 0.03, paint);    // top tube
+    tube(0, 0.92, 0.06, 0, 0.5, 0.22, 0.03, paint);      // seat tube
+    tube(0, 0.5, 0.22, 0, 0.34, 0.55, 0.025, paint);     // seat stays
+    tube(0, 0.5, 0.22, 0, 0.34, -0.55, 0.025, paint);    // chain stays
+    tube(0, 0.78, -0.28, 0, 0.97, -0.3, 0.025, darkMetal); // stem
+    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.44, 8), darkMetal);
+    bars.rotation.z = Math.PI / 2;
+    bars.position.set(0, 0.97, -0.3);
+    group.add(bars);
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.28), darkMetal);
+    saddle.position.set(0, 0.95, 0.1);
+    group.add(saddle);
+  } else {
+    // Hover skimmer board: a slim glowing deck the rider stands on.
+    const deck = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.09, 1.7, 2, 0.04), paint);
+    deck.position.set(0, 0.16, 0);
+    deck.castShadow = true;
+    group.add(deck);
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0x2a9d8f, emissive: 0x2bd9c0, emissiveIntensity: 1.4, roughness: 0.4,
+    });
+    const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 1.5), glowMat);
+    glowStrip.position.set(0, 0.1, 0);
+    group.add(glowStrip);
+  }
+
+  // Rider: leaning torso, helmeted head, arms to the bars (or a
+  // relaxed stand on the skimmer), legs pedalling from the hips.
+  const hipY = offworld ? 1.02 : 0.98;
+  const shoulderY = offworld ? 1.5 : 1.34;
+  const shoulderZ = offworld ? 0.02 : -0.32;
+  tube(0, hipY, 0.08, 0, shoulderY, shoulderZ, 0.09, kitMat);       // torso
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), skinMat);
+  head.position.set(0, shoulderY + 0.22, shoulderZ - 0.04);
+  head.castShadow = true;
+  group.add(head);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), paint);
+  helmet.position.copy(head.position);
+  helmet.position.y += 0.015;
+  helmet.castShadow = true;
+  group.add(helmet);
+  const handY = offworld ? 1.32 : 0.97;
+  const handZ = offworld ? -0.18 : -0.3;
+  tube(-0.1, shoulderY, shoulderZ, -0.2, handY, handZ, 0.035, kitMat); // arms
+  tube(0.1, shoulderY, shoulderZ, 0.2, handY, handZ, 0.035, kitMat);
+  if (!offworld) {
+    // Pedalling legs: hip pivots, swung in opposite phase in update().
+    const mkLeg = (x) => {
+      const leg = new THREE.Group();
+      leg.position.set(x, hipY, 0.06);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.52, 8), kitMat);
+      shin.position.y = -0.26;
+      shin.castShadow = true;
+      leg.add(shin);
+      group.add(leg);
+      return leg;
+    };
+    pedalL = mkLeg(-0.09);
+    pedalR = mkLeg(0.09);
+  } else {
+    tube(-0.09, hipY, 0.06, -0.11, 0.22, 0.22, 0.05, kitMat);        // standing legs
+    tube(0.09, hipY, 0.06, 0.11, 0.22, -0.18, 0.05, kitMat);
+  }
+
+  // Lamps: one head lamp up front, one red rear lamp — plus a short
+  // beam cone so the lamp reads after dark like the cars' do.
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff2cf, emissive: 0xffdf9e, emissiveIntensity: 1.6, roughness: 0.4,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 1.2, roughness: 0.4,
+  });
+  const headlamp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), headMat);
+  headlamp.position.set(0, offworld ? 0.34 : 0.82, offworld ? -0.82 : -0.36);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.05), tailMat);
+  tail.position.set(0, offworld ? 0.3 : 0.72, offworld ? 0.82 : 0.2);
+  group.add(headlamp, tail);
+  const beamLen = 9;
+  const beamGeo = new THREE.CylinderGeometry(0.06, 0.55, beamLen, 12, 1, true);
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf9e, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.set(0, headlamp.position.y, headlamp.position.z - beamLen / 2);
+  beam.renderOrder = 5;
+  beam.visible = false;
+  group.add(beam);
+  return {
+    group, wheels, length: CYCLIST_LENGTH_M, width: CYCLIST_WIDTH_M,
+    tailMat, headMat, beam, beamMat, pedalL, pedalR,
+  };
+}
+
 export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
   const group = new THREE.Group();
   const rng = createRNG(seed).fork('traffic');
@@ -218,13 +367,18 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
     const oncoming = i % 3 === 2; // every third car comes the other way
     // Two of the same-direction slots are tractors with trailers at
     // farm pace (tractors.js): slow leaders the cars behind — and the
-    // player — must follow or overtake.
+    // player — must follow or overtake. Two more same-direction slots
+    // (4 and 7, cyclists.js) ride at pedalling pace along the verge:
+    // the slowest, narrowest leaders on the road.
     const tractor = !oncoming && isTractorIndex(i);
-    const built = tractor ? makeTractor(rng, offworld) : makeTrafficCar(rng);
+    const cyclist = !oncoming && isCyclistIndex(i);
+    const built = cyclist ? makeCyclist(rng, offworld)
+      : tractor ? makeTractor(rng, offworld) : makeTrafficCar(rng);
     const { group: carGroup, wheels, length, tailMat, headMat, beam, beamMat } = built;
     group.add(carGroup);
-    const cruise = tractor
-      ? tractorCruiseMps(rng.next())
+    const cruise = cyclist
+      ? cyclistCruiseMps(rng.next())
+      : tractor ? tractorCruiseMps(rng.next())
       : oncoming ? rng.range(17, 25) : rng.range(15, 23);
     agents.push({
       group: carGroup,
@@ -235,7 +389,10 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       beamMat,
       beaconMat: built.beaconMat || null,
       beaconPhase: rng.range(0, Math.PI * 2),
-      kind: tractor ? 'tractor' : 'car',
+      pedalL: built.pedalL || null,
+      pedalR: built.pedalR || null,
+      width: built.width || 1.8,
+      kind: cyclist ? 'cyclist' : tractor ? 'tractor' : 'car',
       beamK: 0, // current beam strength (trafficLights.js), for debug/tests
       length,
       s: 250 + i * 140 + rng.range(0, 80),
@@ -244,20 +401,20 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       braking: false,
       dir: oncoming ? -1 : 1,
       hornT: 0, edgeT: 0, // horn-reaction timers (see trafficFollow.js)
-      lane: oncoming ? -1.75 : 1.75,
-      occupiedLane: oncoming ? -1.75 : 1.75, // width-clamped lane, set in update()
+      lane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : 1.75,
+      occupiedLane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : 1.75, // width-clamped lane, set in update()
     });
   }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
-  const snapshot = agents.map(() => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, braking: false, horned: false, beam: 0, kind: 'car' }));
+  const snapshot = agents.map((a) => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, width: a.width || 1.8, braking: false, horned: false, beam: 0, kind: 'car' }));
   let elapsedS = 0; // beacon pulse clock (tractors only)
   return {
     group,
     getAgents() {
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i], s = snapshot[i];
-        s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length; s.braking = !!a.braking;
+        s.s = a.s; s.lane = a.occupiedLane; s.dir = a.dir; s.speed = a.speed; s.length = a.length; s.width = a.width || 1.8; s.braking = !!a.braking;
         s.horned = (a.hornT || 0) > 0 || (a.edgeT || 0) > 0;
         s.beam = a.beamK || 0;
         s.kind = a.kind || 'car';
@@ -316,8 +473,28 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         // Honked-at oncoming cars hug the edge: shift outward (clamped so
         // they stay on the tarmac) on top of the usual lane clamp.
         const edgeShift = Math.sign(a.lane || -1.75) * hornEdgeOffsetM(a);
+        // Cyclists weave as they pedal (cyclists.js): a gentle balance
+        // sway, wobblier for a few seconds after a horn startles them.
+        // The weave rides on top of the lane and the edge hug, then the
+        // same verge clamp keeps rider and tyres on the tarmac.
+        let weaveM = 0;
+        if (a.kind === 'cyclist') {
+          const pose = cyclistPose({
+            t: elapsedS, phase: a.beaconPhase || 0, speedMps: a.speed,
+            startled: (a.hornT || 0) > 0 || (a.edgeT || 0) > 0,
+          });
+          weaveM = pose.weaveM;
+          a.group.rotation.z = pose.leanRad;
+          if (a.pedalL && a.pedalR) {
+            const swing = 0.55 * Math.sin(pose.pedalPhase);
+            a.pedalL.rotation.x = swing;
+            a.pedalR.rotation.x = -swing;
+          }
+        } else {
+          a.group.rotation.z = 0;
+        }
         const lane = Math.max(-hw * 0.68, Math.min(hw * 0.68,
-          Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55) + edgeShift));
+          Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55) + edgeShift + weaveM));
         a.occupiedLane = lane; // snapshot lane = the lane actually occupied
         a.group.position.set(
           smp.x + smp.rightX * lane,

@@ -2,6 +2,25 @@
 
 ## Latest Changes
 
+- **Cyclists sharing the road**: two same-direction traffic slots are
+  now cyclists (hover-skimmer riders offworld) pedalling along the
+  verge at 14–22 km/h, weaving gently and leaning into the sway with
+  legs turning, so a drive gains the slowest, narrowest leader worth
+  following a moment and swinging wide to pass with room. Cars behind
+  them bunch into a queue at pedalling pace, full Autodrive follows
+  and overtakes them exactly as it does a tractor, and their narrow
+  width counts in the solid-traffic collision so an honest wide pass
+  never clips them, while no slipstream worth the name hides behind a
+  bicycle. Honking at a rider no longer makes them flee — legs are
+  legs, so their pace never rises — instead they wobble harder and
+  shuffle toward the verge, and the HUD names the next rider ahead
+  with their pace (`CYCLIST AHEAD · 18 km/h · IN 120m`). The pure pace,
+  roster-slot, weave/lean pose, horn limit and ahead lookup live in
+  `src/vehicle/cyclists.js` (`isCyclistIndex`, `cyclistCruiseMps`,
+  `cyclistPose`, `cyclistHornCruiseMps`, `nearestCyclistAhead`) with
+  unit tests, the honk reaction in `src/vehicle/trafficFollow.js`, the
+  no-tow rule in `src/vehicle/drafting.js`, and the pedalling riders
+  render in `src/vehicle/traffic.js`.
 - **Cattle grids**: seeded steel bar pits now cross the full road
   width every couple of kilometres in farm country — parallel bars
   in a framed bed between gate posts, signed by a brown `CATTLE GRID`

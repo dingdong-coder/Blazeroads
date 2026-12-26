@@ -62,6 +62,7 @@ import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle
 import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
 import { createDazzleTracker, dazzleAssistCap } from './vehicle/dazzle.js';
+import { nearestCyclistAhead, cyclistLabel } from './vehicle/cyclists.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -2170,6 +2171,17 @@ function frame() {
     return `CATTLE GRID AHEAD · IN ${Math.round(lastCattleGridAhead.distanceM)}m`;
   })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
+  // Cyclist chip: the next rider ahead on the verge with their pace,
+  // so the slowest leader on the road is read in time to give room
+  // (cyclists.js).
+  ui.setCyclist?.(started && !paused ? (() => {
+    const ahead = nearestCyclistAhead({ s: carS, agents: traffic?.getAgents?.() || [] });
+    if (!ahead) return null;
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const pace = Math.round(ahead.speedMps * 3.6 * conv);
+    return `${cyclistLabel(settings.location)} AHEAD · ${pace} ${unit} · IN ${Math.round(ahead.distanceM)}m`;
+  })() : null);
   // Brake-fade chip: warm discs warn while there is still full bite
   // to lose; hot discs name the fade while the pedal runs long —
   // easing off at pace cools them back down (brakeFade.js).
