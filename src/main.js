@@ -59,6 +59,7 @@ import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
 import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
+import { createDazzleTracker, dazzleAssistCap } from './vehicle/dazzle.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -411,6 +412,15 @@ let lastSunGlare = sunGlareTracker.state;
 // and eases every assist's held pace while the glass is buried.
 const windscreenTracker = createWindscreenTracker();
 let lastWindscreen = windscreenTracker.state;
+// Oncoming-headlight dazzle (dazzle.js): the afterimage tally — an oncoming
+// car's beam (trafficLights range/glow, lined up with the driver's lane)
+// washes the view out fast, then lingers for seconds once it has swept
+// past. Fed each step in simStep from the traffic snapshot; the snapshot
+// drives the cool wash overlay (ui.setDazzleWash), the HUD chip and the
+// assist cap. A reset back onto the road clears it with the scene cut;
+// a vehicle swap keeps the same driver's eyes, spots and all.
+const dazzleTracker = createDazzleTracker();
+let lastDazzle = dazzleTracker.state;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -596,6 +606,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastPotholeAvoidance = null;
   potholeTracker.reset(); // …nor thud for landing in fresh tarmac
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
+  lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
   // Tyre warmth deliberately survives the reset: same tyres, same drive (tyreTemp.js).
   lastCurveAdvisory = null; // …nor keep warning about the old bend
   wildlifeTracker?.reset(); // …nor leave the herds here permanently fled
@@ -989,6 +1000,12 @@ function simStep(dt) {
   if (assistMode !== 'off') {
     assistCruiseSpeed = windscreenAssistCap(lastWindscreen?.coverage ?? 0, assistCruiseSpeed);
   }
+  // Dazzled eyes (dazzle.js): while the afterimage of an oncoming beam
+  // lingers, every assist holds a gentler pace until the spots clear;
+  // the manual driver just gets the wash and the slower blind seconds.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = dazzleAssistCap(lastDazzle?.strength ?? 0, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1347,6 +1364,15 @@ function simStep(dt) {
   lastWindscreen = windscreenTracker.update({
     dt, precipitation: envSurface.precipitation, speedMps: vehicle.speed,
     inTunnel: !!lastTunnel?.inside, hasWindscreen: settings.vehicle !== 'bike',
+  });
+  // Oncoming-headlight dazzle (dazzle.js): the freshest traffic snapshot's
+  // oncoming beams, weighed by how squarely their lamps line up with this
+  // lane and by the scene's lamp glow — the wash rises towards the beam
+  // fast, then lingers as an afterimage after the car has swept past.
+  lastDazzle = dazzleTracker.update({
+    dt, s: g.near.s, lat: g.near.lat, vehicle: settings.vehicle,
+    glow: computeTrafficGlow({ timeOfDay: settings.timeOfDay, weather: settings.weather }),
+    agents: traffic?.getAgents?.() || [],
   });
   const surface = {
     grip: envSurface.grip * settings.gripFactor * (g.onRoad ? 1 : 0.78) * (inWater ? 0.4 : 1)
@@ -2093,6 +2119,18 @@ function frame() {
   })() : null);
   ui.setRainGlass?.(lastWindscreen,
     started && !paused && hudVisible && (rig.mode === 'hood' || rig.mode === 'cockpit'));
+  // Oncoming-dazzle chip + wash: lamps in the eyes while the car closes,
+  // then the afterimage lingering a few seconds after it sweeps past —
+  // strong reads as a full white-out to ease off for (dazzle.js).
+  // Cleared when paused, not started, or the HUD itself is hidden.
+  ui.setDazzle?.(started && !paused && lastDazzle?.level && lastDazzle.level !== 'none' ? (() => {
+    return lastDazzle.strong
+      ? 'DAZZLED · EASE OFF FOR VIEW'
+      : lastDazzle.recovering
+        ? 'DAZZLE LINGERING · VIEW CLEARING'
+        : 'ONCOMING LIGHTS · MIND THE GLARE';
+  })() : null);
+  ui.setDazzleWash?.(started && !paused && hudVisible ? (lastDazzle?.strength ?? 0) : 0, lastDazzle?.side ?? 0);
   // Upcoming-bend advisory: while the car is faster than the tightest bend
   // inside its braking horizon recommends (curveAdvisory.js), name that
   // bend, its direction and the speed to aim for — "bend ahead" while
@@ -2305,6 +2343,7 @@ function frame() {
         potholeAvoidance: lastPotholeAvoidance,
         brakeFade: lastBrakeFade,
         tyreTemp: lastTyreTemp,
+        dazzle: lastDazzle,
         ambience: lastAmbience,
         journey: lastJourney,
         journeyMilestones: journeyTracker.milestones,

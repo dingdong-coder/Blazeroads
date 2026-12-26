@@ -2,6 +2,26 @@
 
 ## Latest Changes
 
+- **Oncoming-headlight dazzle**: oncoming traffic now blinds the driver
+  for the first time instead of sweeping past with its lamps at full
+  beam and leaving the view untouched — an oncoming car's beam, weighed
+  by scene darkness and by how squarely its lamps line up with your lane
+  (stepping into the overtaking lane at night meets them dead-on, the
+  far verge only catches spill), blooms a cool white wash on the lamps'
+  side of the view that rises within a blink and then lingers as an
+  afterimage for a few seconds after the car has passed, while the HUD
+  names the three beats (`ONCOMING LIGHTS · MIND THE GLARE` as it closes,
+  `DAZZLED · EASE OFF FOR VIEW` at full strength, `DAZZLE LINGERING ·
+  VIEW CLEARING` while the spots fade) and every assist holds a gentler
+  pace until the view clears. A bike's open eyes take the full beam where
+  a coach's tinted cab softens it, clear-midday lamps never register, a
+  same-direction car's beam points away and never dazzles, and a tunnel
+  bore is no shelter either since its lamps are the glare there. The pure
+  exposure and afterimage model lives in `src/vehicle/dazzle.js`
+  (`computeDazzle`, `createDazzleTracker`, `dazzleAssistCap`) with unit
+  tests, fed each step in `src/main.js` from the traffic snapshot and
+  the scene's lamp glow, and rendered by `ui.setDazzle` and
+  `ui.setDazzleWash` in `src/ui.js`.
 - **Windscreen rain and snow**: the glass the driver actually looks
   through now collects the weather instead of staying spotless in a
   cloudburst — rain beads up over seconds at a standstill (snow

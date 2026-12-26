@@ -140,6 +140,8 @@ export function createUI(callbacks) {
   const glareWash = byId('sun-glare');
   const windscreenBadge = byId('windscreen-badge');
   const rainGlass = byId('rain-glass');
+  const dazzleBadge = byId('dazzle-badge');
+  const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
   const pauseStats = byId('pause-stats');
   const muteBtn = byId('btn-mute');
@@ -190,6 +192,8 @@ export function createUI(callbacks) {
     setGlareWash,
     setWindscreen,
     setRainGlass,
+    setDazzle,
+    setDazzleWash,
     setJourney,
     setCurve,
     setWildlife,
@@ -973,6 +977,47 @@ export function createUI(callbacks) {
     glareWash.style.opacity = s.toFixed(3);
     glareWash.style.setProperty('--glare-x', `${x}%`);
     glareWash.style.setProperty('--glare-y', `${y}%`);
+  }
+
+  // Oncoming-dazzle indicator: main shows it while an oncoming car's beam
+  // is in the driver's eyes or the afterimage lingers (dazzle.js).
+  // Guarded, like setGlare.
+  let lastDazzleText = null;
+  function setDazzle(text) {
+    if (!dazzleBadge) return;
+    if (text == null || text === '') {
+      if (!dazzleBadge.hidden) dazzleBadge.hidden = true;
+      lastDazzleText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastDazzleText) {
+      dazzleBadge.textContent = t;
+      lastDazzleText = t;
+    }
+    dazzleBadge.hidden = false;
+  }
+
+  // Dazzle wash overlay: main passes the lingering afterimage strength
+  // (0..1) and the lamps' side of the view (−1 left … 1 right) every
+  // frame; the cool bloom sits toward that side, just below eye line.
+  // Guarded writes — only touches the DOM when the picture moves.
+  let lastDazzleOpacity = -1;
+  let lastDazzleX = -1;
+  let lastDazzleY = -1;
+  function setDazzleWash(strength, side) {
+    if (!dazzleWash) return;
+    const s = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 0;
+    const sd = Number.isFinite(side) ? Math.max(-1, Math.min(1, side)) : 0;
+    const x = Math.round((50 + sd * 30) * 10) / 10;
+    const y = 46;
+    if (Math.abs(s - lastDazzleOpacity) < 0.005 && Math.abs(x - lastDazzleX) < 0.5 && y === lastDazzleY) return;
+    lastDazzleOpacity = s;
+    lastDazzleX = x;
+    lastDazzleY = y;
+    dazzleWash.style.opacity = s.toFixed(3);
+    dazzleWash.style.setProperty('--dazzle-x', `${x}%`);
+    dazzleWash.style.setProperty('--dazzle-y', `${y}%`);
   }
 
   // Windscreen-weather indicator: rain beading or snow settling on

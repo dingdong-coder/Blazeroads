@@ -90,6 +90,13 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   glancing rock only scrubs) with a thud, a jolt and a `TREE`/`ROCK`/
   `HOUSE` chip. Fences stay pass-through, so cutting across a field
   through a fence gap is still yours to do.
+- **Oncoming-headlight dazzle** — meeting a car at night now leaves spots:
+  its beam blooms a cool wash on the lamps' side of the view, strongest
+  when you are lined up with its lane, and the afterimage lingers for a
+  few seconds after it sweeps past (`DAZZLED` chip; assists ease their
+  pace until it clears). Pure logic (`computeDazzle`,
+  `createDazzleTracker`, `dazzleAssistCap`) in `src/vehicle/dazzle.js`
+  with unit tests.
 - **Traffic light beams** — after dark every traffic car finally throws a
   visible beam down the road: oncoming beams carry for hundreds of metres
   (their lamps announce them round a bend before the cone arrives), a car
