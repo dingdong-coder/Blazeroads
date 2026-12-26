@@ -2,6 +2,28 @@
 
 ## Latest Changes
 
+- **Cattle grids**: seeded steel bar pits now cross the full road
+  width every couple of kilometres in farm country — parallel bars
+  in a framed bed between gate posts, signed by a brown `CATTLE GRID`
+  advance board — so the road gains a rhythm only the wheels know
+  instead of running uninterrupted for kilometres. Rolling over one
+  at pace rattles the car bar by bar (a camera buzz sized by the
+  rattle, a thud and speed scrub on entry, a slight grip cut and
+  drag), while easing toward the signed pace turns it into a gentle
+  tick-over, and the HUD names the crossing ahead (`CATTLE GRID
+  AHEAD · IN 210m`) and the pace plus metres of bars still to cross
+  while on it (`CATTLE GRID · AIM 29 km/h · OUT 2m`), with every
+  assist holding that signed pace on its own. Crawling over is
+  quiet, there is no verge to dodge to since the bars span the road,
+  grids never cross a tunnel bore, a bridge deck, a village or the
+  rails, and random trees, rocks, fences and houses stay off the
+  bars. The pure layout, rattle, pace and once-per-grid tracker logic
+  lives in `src/world/cattleGrids.js` (`cattleGridLayout`,
+  `computeCattleGrid`, `nextCattleGrid`, `cattleGridAssistCap`,
+  `createCattleGridTracker`) with unit tests, rendered as steel pits,
+  side rails, gate posts and boards in `src/world/cattleGridView.js`,
+  kept clear by `src/world/props.js`, and fed each step in
+  `src/main.js`.
 - **Oncoming-headlight dazzle**: oncoming traffic now blinds the driver
   for the first time instead of sweeping past with its lamps at full
   beam and leaving the view untouched — an oncoming car's beam, weighed

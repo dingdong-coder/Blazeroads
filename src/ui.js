@@ -140,6 +140,7 @@ export function createUI(callbacks) {
   const glareWash = byId('sun-glare');
   const windscreenBadge = byId('windscreen-badge');
   const rainGlass = byId('rain-glass');
+  const cattleGridBadge = byId('cattlegrid-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
@@ -186,6 +187,7 @@ export function createUI(callbacks) {
     setRockfall,
     setFord,
     setDrift,
+    setCattleGrid,
     setBrakes,
     setTyres,
     setGlare,
@@ -898,6 +900,26 @@ export function createUI(callbacks) {
       lastDriftText = t;
     }
     driftBadge.hidden = false;
+  }
+
+  // Cattle-grid indicator: main shows the grid ahead with its
+  // distance while approaching, and the pace to aim for plus the
+  // metres of bars still to cross while rattling over it
+  // (cattleGrids.js). Guarded, like setDrift.
+  let lastCattleGridText = null;
+  function setCattleGrid(text) {
+    if (!cattleGridBadge) return;
+    if (text == null || text === '') {
+      if (!cattleGridBadge.hidden) cattleGridBadge.hidden = true;
+      lastCattleGridText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastCattleGridText) {
+      cattleGridBadge.textContent = t;
+      lastCattleGridText = t;
+    }
+    cattleGridBadge.hidden = false;
   }
 
   // Brake-fade indicator: main shows it while the discs run warm or

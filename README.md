@@ -268,6 +268,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   pace and step clear of a narrow pile on their own. Pure logic
   (`driftSuitability`, `driftLayout`, `computeDrift`,
   `driftAvoidance`) in `src/world/drifts.js` with unit tests.
+- **Cattle grids** — seeded steel bar pits set flush across the full
+  road width every couple of kilometres in farm country, signed on the
+  approach verge: roll over them at pace for a bar-by-bar clatter
+  through the bodywork (a slight grip cut and speed scrub), or settle
+  to the signed 25–34 km/h pace the HUD names and the assists hold on
+  their own while the rattle eases to a tick. Pure logic
+  (`cattleGridLayout`, `computeCattleGrid`, `createCattleGridTracker`)
+  in `src/world/cattleGrids.js` with unit tests.
 - **Windscreen rain & snow** — rain now beads on the glass you look
   through (snow settles slower and smears): automatic wipers sweep it
   clear on a schedule that hurries as coverage builds, airflow at

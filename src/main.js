@@ -54,6 +54,8 @@ import { computeFord, fordLayout, fordSuitability as computeFordSuitability } fr
 import { createFords } from './world/fordView.js';
 import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability, driftKind as computeDriftKind, driftLabel, nextDrift, driftAvoidance, DRIFT_ASSIST_M } from './world/drifts.js';
 import { createDrifts } from './world/driftView.js';
+import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTracker, CATTLE_GRID_ASSIST_M } from './world/cattleGrids.js';
+import { createCattleGrids } from './world/cattleGridView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
@@ -262,6 +264,10 @@ const fordView = createFords(scene);
 // piles and advance boards for wind-blown snow/leaf/dust drifts,
 // persisted across world rebuilds like the other views.
 const driftView = createDrifts(scene);
+// Cattle grid view (cattleGridView.js over the pure cattleGrids.js
+// layout): steel bar pits and advance boards for farm crossings,
+// persisted across world rebuilds like the other views.
+const cattleGridView = createCattleGrids(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -376,6 +382,16 @@ let lastPothole = null;
 let potholeHits = 0;
 let lastPotholeHit = null;
 let lastPotholeAvoidance = null;
+// Cattle grids (cattleGrids.js): the seeded steel crossing at/near
+// the car — its grip cut and bar drag fold into the dynamics surface
+// while on it, its rattle feeds the camera buzz, its pace caps the
+// assists, and the tracker fires once per grid at pace (thud + jolt
+// + speed scrub via the shared bump feedback).
+const cattleGridTracker = createCattleGridTracker();
+let lastCattleGrid = null;
+let lastCattleGridAhead = null;
+let cattleGridCrossings = 0;
+let lastCattleGridCrossing = null;
 // Brake fade (brakeFade.js): the discs' heat tally — hard braking at
 // pace pours heat in, airflow at speed cools it back out, and past
 // the warm band the pedal the driver/assist asks for is scaled down
@@ -605,6 +621,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastPotholeHit = null;
   lastPotholeAvoidance = null;
   potholeTracker.reset(); // …nor thud for landing in fresh tarmac
+  lastCattleGrid = null; // …nor keep rattling over the old grid
+  lastCattleGridAhead = null;
+  lastCattleGridCrossing = null;
+  cattleGridTracker.reset(); // …nor thud for landing on fresh bars
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
   lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
   // Tyre warmth deliberately survives the reset: same tyres, same drive (tyreTemp.js).
@@ -1177,6 +1197,25 @@ function simStep(dt) {
       suitability: driftSuitabilityNow,
     })
     : null;
+  // Cattle grids: the seeded steel crossing at/near the car
+  // (cattleGrids.js) — every assist holds the grid's signed pace
+  // approaching or on the bars; the manual driver gets the HUD
+  // warning, the grip cut/drag below and the bar-by-bar rattle.
+  // The tracker fires once per grid at pace (applied after the step).
+  lastCattleGrid = computeCattleGrid({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road ? road.widthAt(carS) : null,
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+  });
+  lastCattleGridAhead = !lastCattleGrid ? nextCattleGrid({
+    s: carS, seed: road?.seed ?? seed,
+  }) : null;
+  const cattleGridEvent = cattleGridTracker.update(lastCattleGrid, vehicle.speed);
+  if (assistMode !== 'off') {
+    const gridPace = lastCattleGrid?.recommendedMps
+      ?? (lastCattleGridAhead && lastCattleGridAhead.distanceM <= CATTLE_GRID_ASSIST_M
+        ? lastCattleGridAhead.recommendedMps : null);
+    if (gridPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, gridPace);
+  }
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1382,13 +1421,15 @@ function simStep(dt) {
       * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
       * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
       * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1)
-      * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1),
+      * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1)
+      * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
       + (lastBlackIce ? lastBlackIce.dragAdd : 0)
       + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0)
       + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0)
-      + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0),
+      + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0)
+      + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1430,6 +1471,7 @@ function simStep(dt) {
   vehicle._ford = g2.onRoad && lastFord?.inside ? lastFord.strength : 0;
   vehicle._drift = g2.onRoad && lastDrift ? lastDrift.strength : 0;
   vehicle._driftKind = lastDriftKind;
+  vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1450,6 +1492,29 @@ function simStep(dt) {
     if (bumpCooldown <= 0) {
       bumpCooldown = 0.5;
       pendingBump = { ...potholeEvent, targetX: undefined };
+      lastBump = pendingBump;
+      bumps += 1;
+    }
+  }
+
+  // Cattle-grid crossing: entering the bars at pace (cattleGrids.js
+  // tracker) scrubs speed in proportion to the impact, with the
+  // shared bump thud/jolt/chip naming the grid.
+  if (cattleGridEvent) {
+    const sev = cattleGridEvent.severity;
+    vehicle.speed -= Math.sign(vehicle.speed) * Math.abs(vehicle.speed) * 0.06 * sev;
+    const sy3 = Math.sin(vehicle.heading), cy3 = Math.cos(vehicle.heading);
+    vehicle.vx = vehicle.speed * -sy3 + (vehicle.latSpeed || 0) * cy3;
+    vehicle.vz = vehicle.speed * -cy3 + (vehicle.latSpeed || 0) * -sy3;
+    if (Array.isArray(vehicle.wheels)) {
+      const Rw3 = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+      for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw3;
+    }
+    cattleGridCrossings += 1;
+    lastCattleGridCrossing = cattleGridEvent;
+    if (bumpCooldown <= 0) {
+      bumpCooldown = 0.5;
+      pendingBump = { ...cattleGridEvent, strength: sev, targetX: undefined };
       lastBump = pendingBump;
       bumps += 1;
     }
@@ -1667,6 +1732,7 @@ function frame() {
     // traffic contacts keep the plain BUMP label.
     const bumpName = ev.kind === 'barrier' ? 'BARRIER'
       : ev.kind === 'pothole' ? 'POTHOLE'
+      : ev.kind === 'cattle-grid' ? 'CATTLE GRID'
       : ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
       ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
@@ -1824,6 +1890,12 @@ function frame() {
       precipitation: environment.getSurface?.().precipitation,
     }) },
   );
+  // Roadside picture: steel bar pits, gate posts and advance boards
+  // for cattle grids in the streamed window (cattleGridView.js).
+  cattleGridView.update(
+    cattleGridLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -1899,6 +1971,12 @@ function frame() {
   if (started && !paused && (vehicle._drift || 0) > 0.05) {
     rig.addTrauma?.(dt * 0.4 * vehicle._drift * clamp(Math.abs(vehicle.speed) / 12, 0.3, 1.5));
   }
+  // Rolling over a cattle grid rattles bar by bar through the
+  // bodywork — a sharper, faster buzz than the drift thump,
+  // strongest at motorway pace (cattleGrids.js rattle).
+  if (started && !paused && (vehicle._cattleRattle || 0) > 0.05) {
+    rig.addTrauma?.(dt * 0.85 * vehicle._cattleRattle * clamp(Math.abs(vehicle.speed) / 14, 0.35, 1.6));
+  }
   audio.setRumble?.(started && !paused ? rumbleStrength : 0);
   // A gusting crosswind buffets the bodywork — a gentler shake than the
   // rumble strip, and only while the gust is actually blowing.
@@ -1914,6 +1992,7 @@ function frame() {
         : vehicle._puddleKind === 'slush' ? 'snow'
         : (vehicle._ford || 0) > 0.05 ? 'wet'
         : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
+        : (vehicle._cattleRattle || 0) > 0.05 ? 'offroad'
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
       // Hot discs squeal under the pads while braking (brakeFade.js);
@@ -2076,6 +2155,19 @@ function frame() {
       return `${label} · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
     }
     return `${label} AHEAD · IN ${Math.round(lastDriftAhead.distanceM)}m`;
+  })() : null);
+  // Cattle-grid chip: the bars ahead with their distance while
+  // approaching, then the pace to aim for and the metres of grid
+  // still to cross while rattling over them (cattleGrids.js).
+  ui.setCattleGrid?.(started && !paused && (lastCattleGrid || lastCattleGridAhead) ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastCattleGrid) {
+      const aim = Math.round((lastCattleGrid.recommendedMps || 0) * 3.6 * conv);
+      const out = Math.max(0, lastCattleGrid.grid.s1 - carS);
+      return `CATTLE GRID · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
+    }
+    return `CATTLE GRID AHEAD · IN ${Math.round(lastCattleGridAhead.distanceM)}m`;
   })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Brake-fade chip: warm discs warn while there is still full bite
@@ -2341,6 +2433,8 @@ function frame() {
         rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,
         potholeAvoidance: lastPotholeAvoidance,
+        cattleGrid: lastCattleGrid, cattleGridAhead: lastCattleGridAhead,
+        cattleGridCrossings, lastCattleGridCrossing,
         brakeFade: lastBrakeFade,
         tyreTemp: lastTyreTemp,
         dazzle: lastDazzle,

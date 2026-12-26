@@ -544,6 +544,17 @@ kbd {
   display: none;
 }
 
+.cattlegrid-badge {
+  background: rgba(180, 83, 9, 0.16);
+  border-color: rgba(217, 119, 6, 0.6);
+  color: #fed7aa;
+  font-weight: 700;
+}
+
+.cattlegrid-badge[hidden] {
+  display: none;
+}
+
 .brakes-badge {
   background: rgba(248, 113, 113, 0.16);
   border-color: rgba(248, 113, 113, 0.65);
