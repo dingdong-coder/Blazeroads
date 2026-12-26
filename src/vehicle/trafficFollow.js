@@ -127,6 +127,7 @@ export function applyHornReaction(agents, honk) {
   let onBest = null, onGap = Infinity;
   for (const a of agents) {
     if (!a || !Number.isFinite(a.s)) continue;
+    if (a.kind === 'emergency') continue; // a unit on a call does not pull away for a horn
     const bumperGap = (a.s - pS) - (pLen + agentLen(a)) / 2;
     const lateralM = Math.abs(agentLane(a) - pLat);
     if (agentDir(a) > 0) {

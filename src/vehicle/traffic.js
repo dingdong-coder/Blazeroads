@@ -14,6 +14,10 @@ import {
   isCyclistIndex, cyclistCruiseMps, cyclistPose,
   CYCLIST_LENGTH_M, CYCLIST_WIDTH_M, CYCLIST_LANE_M,
 } from './cyclists.js';
+import {
+  emergencyCruiseMps, emergencyLaneTarget, emergencyFlash,
+  EMERGENCY_LENGTH_M, EMERGENCY_WIDTH_M, EMERGENCY_RIGHT_LANE_M,
+} from './emergency.js';
 
 // Fake headlight beam length (m). The cone is additive and unlit, so it
 // costs no real lights; trafficLights.js decides how visible it is.
@@ -358,6 +362,87 @@ function makeCyclist(rng, offworld) {
   };
 }
 
+// The emergency vehicle (emergency.js): a tall white van — a rescue
+// unit offworld, same silhouette, cooler trim — modelled facing -z
+// like the cars. What makes it read at 300 m is the light bar: red
+// and blue halves strobing in alternation (emergencyFlash) in
+// update(), plus the lamp pair at both ends like any other traffic.
+function makeEmergencyVehicle(rng, offworld) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  const paint = new THREE.MeshStandardMaterial({
+    color: offworld ? 0xd8d3c3 : 0xf2f0ea, roughness: 0.35, metalness: 0.3,
+  });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x141c26, roughness: 0.25, metalness: 0.3 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: offworld ? 0x1f8a7a : 0xc0392b, roughness: 0.5, metalness: 0.2,
+    emissive: offworld ? 0x1f8a7a : 0x000000, emissiveIntensity: offworld ? 0.35 : 0,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.4 });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.95 });
+  const len = EMERGENCY_LENGTH_M;
+  function box(w, h, d, mat, x, y, z) {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.05), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    group.add(m);
+    return m;
+  }
+  box(1.9, 1.15, len, paint, 0, 1.18, 0);                 // van body
+  box(1.72, 0.62, 0.9, glass, 0, 1.32, -len / 2 + 0.4);   // cab glass band
+  box(1.94, 0.26, len * 0.92, trimMat, 0, 0.82, 0.1);     // side stripe band
+  box(1.7, 0.4, len * 0.5, paint, 0, 1.95, 0.6);          // raised roof pod
+  const wheels = [];
+  const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.26, 14);
+  wheelGeo.rotateZ(Math.PI / 2);
+  for (const sx of [-0.88, 0.88]) for (const sz of [-len / 2 + 0.95, len / 2 - 0.95]) {
+    const w = new THREE.Mesh(wheelGeo, tyreMat);
+    w.position.set(sx, 0.38, sz);
+    w.castShadow = true;
+    group.add(w);
+    wheels.push(w);
+  }
+  // Light bar: split red/blue halves on the roof pod, strobed in
+  // update() (emergencyFlash) so the unit reads from far astern.
+  const flashRedMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 2, roughness: 0.3,
+  });
+  const flashBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x000055, emissive: 0x2266ff, emissiveIntensity: 2, roughness: 0.3,
+  });
+  box(0.62, 0.18, 0.44, flashRedMat, -0.42, 2.26, 0.6);
+  box(0.62, 0.18, 0.44, flashBlueMat, 0.42, 2.26, 0.6);
+  box(1.5, 0.1, 0.5, darkMetal, 0, 2.14, 0.6);
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff2cf, emissive: 0xffdf9e, emissiveIntensity: 1.6, roughness: 0.4,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 1.2, roughness: 0.4,
+  });
+  for (const sx of [-0.62, 0.62]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.06), headMat);
+    h.position.set(sx, 0.95, -len / 2 - 0.02);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.06), tailMat);
+    t.position.set(sx, 1.05, len / 2 + 0.02);
+    group.add(h, t);
+  }
+  const beamGeo = new THREE.CylinderGeometry(0.14, 1.3, BEAM_LENGTH_M, 18, 1, true);
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf9e, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.set(0, 0.95, -len / 2 - BEAM_LENGTH_M / 2);
+  beam.renderOrder = 5;
+  beam.visible = false;
+  group.add(beam);
+  return {
+    group, wheels, length: len, width: EMERGENCY_WIDTH_M,
+    tailMat, headMat, beam, beamMat, flashRedMat, flashBlueMat,
+  };
+}
+
 export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
   const group = new THREE.Group();
   const rng = createRNG(seed).fork('traffic');
@@ -405,6 +490,41 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       occupiedLane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : 1.75, // width-clamped lane, set in update()
     });
   }
+  // One emergency vehicle beyond the roster (emergency.js): it starts
+  // astern of the player and catches up at urgency pace, swinging out
+  // around whatever is in its way. It recycles astern rather than
+  // ahead — it always comes from behind.
+  {
+    const built = makeEmergencyVehicle(rng, offworld);
+    group.add(built.group);
+    const cruise = emergencyCruiseMps(rng.next());
+    agents.push({
+      group: built.group,
+      wheels: built.wheels,
+      tailMat: built.tailMat,
+      headMat: built.headMat,
+      beam: built.beam,
+      beamMat: built.beamMat,
+      beaconMat: null,
+      flashRedMat: built.flashRedMat,
+      flashBlueMat: built.flashBlueMat,
+      beaconPhase: rng.range(0, Math.PI * 2),
+      pedalL: null,
+      pedalR: null,
+      width: built.width,
+      kind: 'emergency',
+      beamK: 0,
+      length: built.length,
+      s: -230,
+      speed: cruise,
+      cruise,
+      braking: false,
+      dir: 1,
+      hornT: 0, edgeT: 0,
+      lane: EMERGENCY_RIGHT_LANE_M,
+      occupiedLane: EMERGENCY_RIGHT_LANE_M,
+    });
+  }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
   const snapshot = agents.map((a) => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, width: a.width || 1.8, braking: false, horned: false, beam: 0, kind: 'car' }));
@@ -425,21 +545,83 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
     // trafficGlow, computed by main from time/weather); a bare number or
     // { glow } both work. Defaults to a lit scene so headless callers
     // without a scene still get sensible lamps.
-    update(dt, focusS, honk = null, lightGlow = 0.8) {
+    update(dt, focusS, honk = null, lightGlow = 0.8, player = null) {
       const glow = typeof lightGlow === 'number' ? lightGlow : lightGlow?.glow;
       const stepDt = Math.min(Math.max(dt || 0, 0), 0.1);
       elapsedS += stepDt;
+      // The emergency unit steers for its passing lane before the
+      // follow step runs (emergency.js): toward home, or out around
+      // the nearest slower vehicle ahead — the player included.
+      const unit = agents.find((a) => a.kind === 'emergency');
+      if (unit && stepDt > 0) {
+        let target = emergencyLaneTarget({
+          s: unit.s, cruiseMps: unit.cruise, agents,
+          player: player && Number.isFinite(player.s)
+            ? { s: player.s, lane: player.lat || 0, speed: Math.abs(player.speed || 0) }
+            : null,
+        });
+        // A committed pass is finished, not aborted (the same rule
+        // Autodrive's overtaking uses): oncoming traffic entering the
+        // window mid-swing must not send the unit weaving back across
+        // the leader it is alongside. The commitment releases once
+        // the blocker is well behind the unit (or recycled far away).
+        if (unit._commitLane != null) {
+          const b = unit._commitBlocker;
+          const bS = b && b.kind === 'player' ? (player && Number.isFinite(player.s) ? player.s : NaN) : b?.s;
+          const relB = Number.isFinite(bS) ? bS - unit.s : NaN;
+          if (!Number.isFinite(relB) || relB < -25 || relB > 220) {
+            unit._commitLane = null;
+            unit._commitBlocker = null;
+          } else {
+            target = { lane: unit._commitLane, passing: true, blocker: b };
+          }
+        }
+        if (target.passing) {
+          unit._commitLane = target.lane;
+          unit._commitBlocker = target.blocker && target.blocker.kind !== undefined
+            ? target.blocker
+            : { kind: 'player' };
+        }
+        const k = Math.min(1, stepDt * 2.2);
+        unit.lane += (target.lane - unit.lane) * k;
+      }
       // A held horn startles the nearest car ahead (pull-away / edge hug).
       if (honk) applyHornReaction(agents, honk);
       // Car following: a faster car settling in behind a slower leader
       // (and pulling away again once clear) instead of passing through
       // it. Oncoming cars follow their own lane-mates the same way.
       stepTrafficAgents(agents, stepDt);
+      // The player is not a traffic agent, so the follow step cannot
+      // keep the unit from running into them while it still waits
+      // behind them for a passing lane: hold a road gap behind a
+      // player who is in (or near) its lane, exactly as it would a car.
+      if (unit && player && Number.isFinite(player.s)) {
+        const pLat = player.lat || 0;
+        if (Math.abs((unit.occupiedLane ?? unit.lane) - pLat) <= 1.6) {
+          const pSpeed = Math.abs(player.speed || 0);
+          const wantGap = 4 + pSpeed * 0.9 + (unit.length + (player.length || 4.6)) / 2;
+          const gapToPlayer = player.s - unit.s;
+          if (gapToPlayer > 0 && gapToPlayer < wantGap) {
+            unit.s = player.s - wantGap;
+            unit.speed = Math.min(unit.speed, pSpeed);
+          }
+        }
+      }
       for (const a of agents) {
         const rel = a.s - focusS;
-        if (rel < -160 || rel > 1150) {
-          // Recycle ahead of the player, clear of same-lane traffic.
-          a.s = clearRespawnS(focusS + 650 + rng.range(0, 400), a, agents);
+        // The emergency unit recycles astern, and only once it is far
+        // astern again (outrun) or far ahead (long past): the generic
+        // -160 m rule would teleport it back every frame while it is
+        // legitimately approaching from behind.
+        const recycle = a.kind === 'emergency'
+          ? (rel < -520 || rel > 1150)
+          : (rel < -160 || rel > 1150);
+        if (recycle) {
+          // Recycle ahead of the player, clear of same-lane traffic —
+          // except the emergency unit, which always comes from behind.
+          a.s = a.kind === 'emergency'
+            ? clearRespawnS(focusS - 320 - rng.range(0, 120), a, agents)
+            : clearRespawnS(focusS + 650 + rng.range(0, 400), a, agents);
           a.speed = a.cruise;
           a.braking = false;
           a.hornT = 0; a.edgeT = 0;
@@ -461,6 +643,13 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         const tailLevel = (a.braking ? 3.4 : 1.2) * (0.55 + 0.45 * Math.min(1, Math.max(0, glow || 0)));
         if (a.tailMat && a.tailMat.emissiveIntensity !== tailLevel) {
           a.tailMat.emissiveIntensity = tailLevel;
+        }
+        // Emergency light bar (emergency.js): red and blue halves
+        // strobing in alternation, readable from far astern at any hour.
+        if (a.flashRedMat && a.flashBlueMat) {
+          const flash = emergencyFlash(elapsedS + (a.beaconPhase || 0));
+          a.flashRedMat.emissiveIntensity = 0.25 + 3.2 * flash.red;
+          a.flashBlueMat.emissiveIntensity = 0.25 + 3.2 * flash.blue;
         }
         // Tractor beacon: a steady pulse so a slow vehicle reads from
         // behind and round bends; brighter in dim scenes.

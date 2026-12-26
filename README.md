@@ -75,6 +75,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   worth following or overtaking. Honk at one and it edges toward the
   verge instead of speeding away. Pure logic (`isTractorIndex`,
   `tractorCruiseMps`) in `src/vehicle/tractors.js` with unit tests.
+- **Emergency vehicle astern** — an ambulance (rescue unit offworld)
+  circulates behind you at 101–122 km/h, light bar strobing and siren
+  swelling as it closes: pull over toward the verge (`AMBULANCE
+  BEHIND · PULL OVER · 84m`) and it swings past in the far lane, or
+  let every assist make way for it on its own. It passes slower
+  traffic the same way, holds behind a leader while oncoming cars
+  block its lane, and ignores the horn completely. Pure logic
+  (`emergencyCruiseMps`, `emergencyLaneTarget`,
+  `computeEmergencyEncounter`, `emergencyAssistCap`) in
+  `src/vehicle/emergency.js` with unit tests.
 - **Cyclists sharing the road** — two same-direction slots are now
   cyclists (hover-skimmer riders offworld) pedalling along the verge
   at 14–22 km/h, weaving and leaning as their legs turn: the slowest,

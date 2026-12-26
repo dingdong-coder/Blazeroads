@@ -142,6 +142,7 @@ export function createUI(callbacks) {
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
   const cyclistBadge = byId('cyclist-badge');
+  const emergencyBadge = byId('emergency-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
@@ -190,6 +191,7 @@ export function createUI(callbacks) {
     setDrift,
     setCattleGrid,
     setCyclist,
+    setEmergency,
     setBrakes,
     setTyres,
     setGlare,
@@ -941,6 +943,25 @@ export function createUI(callbacks) {
       lastCyclistText = t;
     }
     cyclistBadge.hidden = false;
+  }
+
+  // Emergency-vehicle indicator: main names the unit astern and the
+  // metres to make way over while it closes (emergency.js). Guarded,
+  // like setCyclist.
+  let lastEmergencyText = null;
+  function setEmergency(text) {
+    if (!emergencyBadge) return;
+    if (text == null || text === '') {
+      if (!emergencyBadge.hidden) emergencyBadge.hidden = true;
+      lastEmergencyText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastEmergencyText) {
+      emergencyBadge.textContent = t;
+      lastEmergencyText = t;
+    }
+    emergencyBadge.hidden = false;
   }
 
   // Brake-fade indicator: main shows it while the discs run warm or

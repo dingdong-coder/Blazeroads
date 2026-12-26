@@ -2,6 +2,25 @@
 
 ## Latest Changes
 
+- **Emergency vehicle approaching from behind**: an ambulance (a rescue
+  unit offworld) now circulates astern of the player at 101–122 km/h
+  with a red-and-blue light bar strobing and a synthesised siren
+  swelling as it closes, so for the first time something on the road
+  catches you up instead of only being caught — the HUD names the
+  plea and the gap (`AMBULANCE BEHIND · PULL OVER · 84m`), the unit
+  swings into the far lane and passes once you give it room (or once
+  the lane clears, if you do not), then pulls clear ahead with an
+  all-clear chip. The unit swings around slower traffic ahead of it
+  too, holds behind a leader while oncoming cars use its passing
+  lane, and never slows for a horn, while every assist steers for
+  the verge lane and eases its pace on its own until the way is
+  made. The pure cruise, passing-lane, encounter, assist-cap and
+  strobe logic lives in `src/vehicle/emergency.js`
+  (`emergencyCruiseMps`, `emergencyLaneTarget`,
+  `computeEmergencyEncounter`, `emergencyAssistCap`,
+  `emergencyFlash`) with unit tests, rendered as a flashing van in
+  `src/vehicle/traffic.js`, sounded by a wailing siren in
+  `src/audio.js`, and fed each step in `src/main.js`.
 - **Cyclists sharing the road**: two same-direction traffic slots are
   now cyclists (hover-skimmer riders offworld) pedalling along the
   verge at 14–22 km/h, weaving gently and leaning into the sway with

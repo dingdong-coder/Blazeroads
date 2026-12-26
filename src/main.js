@@ -63,6 +63,7 @@ import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
 import { createDazzleTracker, dazzleAssistCap } from './vehicle/dazzle.js';
 import { nearestCyclistAhead, cyclistLabel } from './vehicle/cyclists.js';
+import { computeEmergencyEncounter, emergencyAssistCap, emergencyYieldLaneM, emergencyLabel, EMERGENCY_YIELD_ASSIST_M } from './vehicle/emergency.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -438,6 +439,12 @@ let lastWindscreen = windscreenTracker.state;
 // a vehicle swap keeps the same driver's eyes, spots and all.
 const dazzleTracker = createDazzleTracker();
 let lastDazzle = dazzleTracker.state;
+// Emergency vehicle astern (emergency.js): one unit circulates behind
+// the player at urgency pace. Recomputed each sim step from the
+// traffic snapshot; it drives the pull-over HUD chip, the siren
+// level, the verge lane every steering assist yields to and the
+// assist pace cap while the way is being made.
+let lastEmergency = null;
 // Journey milestones (journey.js): every kilometre driven chimes and
 // chips briefly; every fifth kilometre names the place reached. The
 // tracker is fed the odometer once per frame (see frame()).
@@ -1027,6 +1034,16 @@ function simStep(dt) {
   if (assistMode !== 'off') {
     assistCruiseSpeed = dazzleAssistCap(lastDazzle?.strength ?? 0, assistCruiseSpeed);
   }
+  // Emergency vehicle astern (emergency.js): recomputed here from the
+  // freshest snapshot so the caps and the pull-over lane below read
+  // the same meeting the HUD and siren will name this frame.
+  lastEmergency = computeEmergencyEncounter({
+    s: carS, lat: vehicle._lat || 0, speedMps: vehicle.speed,
+    agents: traffic?.getAgents?.() || [],
+  });
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = emergencyAssistCap(lastEmergency, assistCruiseSpeed);
+  }
   if (assistMode !== 'off') {
     const zoneAhead = speedZoneLayout(carS - 1, carS + 350, road?.seed ?? seed)
       .find((z) => (carS >= z.s0 && carS <= z.s1) || (z.s0 > carS && z.s0 - carS <= 350));
@@ -1249,11 +1266,19 @@ function simStep(dt) {
     // Only full autodrive may pull out and pass; autosteer/autospeed keep
     // following in lane (the driver steers / pedals).
     allowOvertake: assistMode === 'autodrive',
-    // Steering assists give the works room: while approaching or inside
-    // a site their pursuit lane steps away from the closed verge. An
-    // explicit lane also (correctly) stops autodrive starting a pass
-    // through the cones.
+    // An emergency unit close astern outranks every other lane
+    // courtesy: while it is approaching and the car is still in its
+    // path, the steering assists aim for the verge lane and make way
+    // (emergency.js) — an explicit lane also pauses any overtake.
     ...((assistMode === 'autodrive' || assistMode === 'autosteer')
+      && lastEmergency?.yieldNeeded && lastEmergency.phase === 'approaching'
+      && Math.abs(lastEmergency.relM) <= EMERGENCY_YIELD_ASSIST_M && road
+      ? { laneOffset: emergencyYieldLaneM(road.widthAt(carS)) }
+      // Steering assists give the works room: while approaching or inside
+      // a site their pursuit lane steps away from the closed verge. An
+      // explicit lane also (correctly) stops autodrive starting a pass
+      // through the cones.
+      : (assistMode === 'autodrive' || assistMode === 'autosteer')
       && lastRoadwork.laneActive && lastRoadwork.laneOffsetM != null
       ? { laneOffset: lastRoadwork.laneOffsetM }
       // …otherwise a crater ahead steers the assist around it (like the
@@ -1682,7 +1707,18 @@ function frame() {
   traffic?.update(dt, carS, honking ? {
     s: carS, lat: vehicle._lat || 0,
     length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
-  } : null, trafficGlowLevel);
+  } : null, trafficGlowLevel, {
+    s: carS, lat: vehicle._lat || 0, speed: vehicle.speed,
+    length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+  });
+  // Emergency unit (emergency.js): refresh the encounter on the new
+  // snapshot and swell the siren with its urgency (silent when paused
+  // or not started, like the horn).
+  lastEmergency = computeEmergencyEncounter({
+    s: carS, lat: vehicle._lat || 0, speedMps: vehicle.speed,
+    agents: traffic?.getAgents?.() || [],
+  });
+  audio.setEmergency?.(started && !paused && lastEmergency?.present ? lastEmergency.urgency * (lastEmergency.phase === 'ahead' ? 0.6 : 1) : 0);
   // Headlight beam: re-evaluate against the fresh traffic snapshot so main
   // beam auto-dips for an oncoming car (or a close leader) and restores
   // itself once the road ahead clears (headlightBeam.js).
@@ -2181,6 +2217,18 @@ function frame() {
     const unit = settings.units === 'mph' ? 'mph' : 'km/h';
     const pace = Math.round(ahead.speedMps * 3.6 * conv);
     return `${cyclistLabel(settings.location)} AHEAD · ${pace} ${unit} · IN ${Math.round(ahead.distanceM)}m`;
+  })() : null);
+  // Emergency chip: the unit astern with its distance while it
+  // closes, the plea to pull over while the car is still in its path,
+  // and the all-clear once it has pulled ahead (emergency.js).
+  ui.setEmergency?.(started && !paused && lastEmergency?.present ? (() => {
+    const label = emergencyLabel(settings.location);
+    if (lastEmergency.phase === 'ahead') return `${label} CLEAR · PULL BACK IN`;
+    if (lastEmergency.phase === 'abeam') return `${label} PASSING`;
+    const dist = Math.round(lastEmergency.distanceM ?? 0);
+    return lastEmergency.yieldNeeded
+      ? `${label} BEHIND · PULL OVER · ${dist}m`
+      : `${label} BEHIND · ${dist}m`;
   })() : null);
   // Brake-fade chip: warm discs warn while there is still full bite
   // to lose; hot discs name the fade while the pedal runs long —

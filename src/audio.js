@@ -66,6 +66,12 @@ export function createAudio() {
   let nextAmbientNoteAt = 0;
   let hornOn = false;
   let lastHornGain = 0;
+  // Emergency siren (emergency.js): a wailing two-tone oscillator whose
+  // level follows the unit's urgency as it closes from astern.
+  let sirenOsc = null;
+  let sirenGain = null;
+  let emergencyLevel = 0;
+  let lastSirenGain = -1;
 
   const vols = { master: 0.8, engine: 0.7, wind: 0.6, tyre: 0.6 };
   let muted = false;
@@ -388,6 +394,31 @@ export function createAudio() {
       hornOscA.start();
       hornOscB.start();
 
+      // Siren: a triangle wailing between ~660 and ~960 Hz (an LFO on
+      // the frequency), silent until setEmergency raises it as the
+      // unit closes in astern (emergency.js).
+      sirenGain = ctx.createGain();
+      sirenGain.gain.value = 0;
+      lastSirenGain = 0;
+      const sirenFilter = ctx.createBiquadFilter();
+      sirenFilter.type = 'lowpass';
+      sirenFilter.frequency.value = 2600;
+      sirenFilter.connect(sirenGain);
+      sirenGain.connect(master);
+      sirenOsc = ctx.createOscillator();
+      sirenOsc.type = 'triangle';
+      sirenOsc.frequency.value = 810;
+      const sirenLfo = ctx.createOscillator();
+      sirenLfo.type = 'sine';
+      sirenLfo.frequency.value = 0.55;
+      const sirenLfoGain = ctx.createGain();
+      sirenLfoGain.gain.value = 150;
+      sirenLfo.connect(sirenLfoGain);
+      sirenLfoGain.connect(sirenOsc.frequency);
+      sirenOsc.connect(sirenFilter);
+      sirenOsc.start();
+      sirenLfo.start();
+
       // Bump thud: the same noise buffer through a low lowpass, silent
       // until bump() envelopes one dull knock for a traffic contact.
       bumpSrc = ctx.createBufferSource();
@@ -510,6 +541,7 @@ export function createAudio() {
       windSrc = tyreSrc = null;
       passSrc = passFilter = passGain = null;
       hornOscA = hornOscB = hornGain = null;
+      sirenOsc = sirenGain = null;
       bumpSrc = bumpGain = null;
       rumbleSrc = rumbleGain = null;
       railSrc = railGain = railHornGain = null;
@@ -643,6 +675,20 @@ export function createAudio() {
     if (Math.abs(target - lastHornGain) > 0.001) {
       hornGain.gain.setTargetAtTime(target, ctx.currentTime, hornOn ? 0.012 : 0.035);
       lastHornGain = target;
+    }
+  }
+
+  // Emergency siren level 0..1 (emergency.js urgency): silent beyond
+  // the horizon, swelling as the unit closes from astern, easing as
+  // it pulls clear ahead. Outside-the-car sound: it rides the wind
+  // volume and is silenced while muted, but the master governs all.
+  function setEmergency(level) {
+    emergencyLevel = clamp01(level);
+    if (disposed || !ctx || !sirenGain) return;
+    const target = muted ? 0 : 0.085 * emergencyLevel * (0.4 + 0.6 * vols.wind);
+    if (Math.abs(target - lastSirenGain) > 0.002) {
+      sirenGain.gain.setTargetAtTime(target, ctx.currentTime, 0.12);
+      lastSirenGain = target;
     }
   }
 
@@ -871,6 +917,7 @@ export function createAudio() {
       try { if (passSrc) passSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscA) hornOscA.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
+      try { if (sirenOsc) sirenOsc.stop(); } catch (e) { /* already stopped */ }
       try { if (bumpSrc) bumpSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (rumbleSrc) rumbleSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (cricketOsc) cricketOsc.stop(); } catch (e) { /* already stopped */ }
@@ -885,10 +932,11 @@ export function createAudio() {
     windSrc = windGain = tyreSrc = tyreLP = tyreBP = tyreGain = noiseBuffer = null;
     passSrc = passFilter = passGain = null;
     hornOscA = hornOscB = hornGain = null;
+    sirenOsc = sirenGain = null;
     bumpSrc = bumpGain = null;
     rumbleSrc = rumbleGain = null;
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
 }
