@@ -58,6 +58,7 @@ import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTr
 import { createCattleGrids } from './world/cattleGridView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
+import { createWetBrakeTracker, wetBrakeAssistCap } from './vehicle/wetBrakes.js';
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
 import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
@@ -281,6 +282,7 @@ function swapVehicle() {
   beamRequested = wasBeam; // keep off/dipped/main across the swap
   refreshBeam(true);
   lastBrakeFade = brakeFadeTracker.reset(); // a swapped vehicle brings fresh, cold discs with it
+  lastWetBrakes = wetBrakeTracker.reset(); // …and dry ones
   lastTyreTemp = tyreTempTracker.reset(ambientTyreTemp({ ...settings, precipitation: environment.getSurface?.().precipitation })); // …and fresh tyres at the air's warmth
   lastWindscreen = windscreenTracker.reset(); // …and a clean windscreen
 }
@@ -403,6 +405,15 @@ let lastCattleGridCrossing = null;
 // the assists' cruise pace, and the hot-brake squeal in the tyres.
 const brakeFadeTracker = createBrakeFadeTracker();
 let lastBrakeFade = brakeFadeTracker.state;
+// Wet brakes (wetBrakes.js): the discs' wetness tally — lakes, fords,
+// puddles and rain spray soak them, light braking at speed and
+// airflow dry them back out, and while soaked only part of the
+// commanded pedal arrives (the handbrake never dulls). Fed each
+// step in simStep from the water under the wheels; the snapshot
+// scales the pedal beside the fade factor, caps the assists' pace
+// while soaked, and shares the brakes HUD chip with brakeFade.
+const wetBrakeTracker = createWetBrakeTracker();
+let lastWetBrakes = wetBrakeTracker.state;
 // Tyre temperature (tyreTemp.js): the rubber's warmth tally — tyres
 // start at the scene air's warmth, rolling flex (with steering and
 // pedal work) wakes them, standing still cools them back, and while
@@ -634,6 +645,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastCattleGridCrossing = null;
   cattleGridTracker.reset(); // …nor thud for landing on fresh bars
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
+  lastWetBrakes = wetBrakeTracker.reset(); // …nor still dripping from the stream left behind
   lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
   // Tyre warmth deliberately survives the reset: same tyres, same drive (tyreTemp.js).
   lastCurveAdvisory = null; // …nor keep warning about the old bend
@@ -1008,6 +1020,12 @@ function simStep(dt) {
   // the bite comes back; the manual driver just gets the longer pedal.
   if (assistMode !== 'off') {
     assistCruiseSpeed = brakeFadeAssistCap(lastBrakeFade?.heat ?? 0, assistCruiseSpeed);
+  }
+  // Soaked brakes (wetBrakes.js): while the discs drip, every assist
+  // holds a gentler pace so its first stops after water stay gentle
+  // until rolling braking dries the pedal back out.
+  if (assistMode !== 'off') {
+    assistCruiseSpeed = wetBrakeAssistCap(lastWetBrakes?.wetness ?? 0, assistCruiseSpeed);
   }
   // Cold tyres (tyreTemp.js): on stone-cold rubber every assist holds
   // a gentler pace until rolling work brings the tyres in; the manual
@@ -1478,7 +1496,20 @@ function simStep(dt) {
   lastBrakeFade = brakeFadeTracker.update({
     dt, brake, speedMps: vehicle.speed, slope: g.slope, vehicle: settings.vehicle,
   });
-  const effectiveBrake = brake * lastBrakeFade.factor;
+  // Wet brakes (wetBrakes.js): the water under the wheels this step
+  // — a lake, a ford, a puddle, or rolling rain spray — soaks the
+  // discs while the commanded pedal and airflow dry them; soaked,
+  // only part of the pedal arrives until feathering it at speed
+  // heats the water off.
+  lastWetBrakes = wetBrakeTracker.update({
+    dt, brake, speedMps: vehicle.speed, vehicle: settings.vehicle,
+    inWater,
+    fordStrength: g.onRoad && lastFord?.inside ? lastFord.strength : 0,
+    puddleStrength: lastPuddle ? lastPuddle.strength : 0,
+    puddleSlush: lastPuddle?.kind === 'slush',
+    precipitation: envSurface.precipitation,
+  });
+  const effectiveBrake = brake * lastBrakeFade.factor * lastWetBrakes.factor;
   stepVehicle(vehicle, { throttle, brake: effectiveBrake, steer, boost, handbrake }, dt, surface);
 
   // ground the car (dynamics is planar; height comes from road/terrain)
@@ -2230,10 +2261,14 @@ function frame() {
       ? `${label} BEHIND · PULL OVER · ${dist}m`
       : `${label} BEHIND · ${dist}m`;
   })() : null);
-  // Brake-fade chip: warm discs warn while there is still full bite
-  // to lose; hot discs name the fade while the pedal runs long —
-  // easing off at pace cools them back down (brakeFade.js).
-  ui.setBrakes?.(started && !paused && lastBrakeFade?.warm ? (() => {
+  // Brakes chip: soaked or damp discs (wetBrakes.js) name the long
+  // first pedal after water and ask for the feathered braking that
+  // dries them; otherwise warm discs warn while there is still full
+  // bite to lose and hot discs name the fade while the pedal runs
+  // long — easing off at pace cools them back down (brakeFade.js).
+  ui.setBrakes?.(started && !paused && (lastWetBrakes?.damp || lastBrakeFade?.warm) ? (() => {
+    if (lastWetBrakes?.soaked) return 'BRAKES WET · FEATHER THE PEDAL TO DRY';
+    if (lastWetBrakes?.damp) return 'BRAKES DAMP · FEATHER THE PEDAL TO DRY';
     return lastBrakeFade.hot
       ? 'BRAKES HOT · FADED — EASE OFF TO COOL'
       : 'BRAKES WARM · EASE OFF TO COOL';
@@ -2496,6 +2531,7 @@ function frame() {
         cattleGrid: lastCattleGrid, cattleGridAhead: lastCattleGridAhead,
         cattleGridCrossings, lastCattleGridCrossing,
         brakeFade: lastBrakeFade,
+        wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,
         dazzle: lastDazzle,
         ambience: lastAmbience,

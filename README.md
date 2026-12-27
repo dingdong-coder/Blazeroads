@@ -328,6 +328,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   The assists ease their cruise pace off while the brakes cool. Pure
   logic (`brakeHeatingRate`, `brakeFadeFactor`, `brakeFadeAssistCap`)
   in `src/vehicle/brakeFade.js` with unit tests.
+- **Wet brakes** — brakes now soak like everything else that gets
+  wet: wade a lake or a ford, splash a deep puddle or run rain
+  spray at speed and the first pedal runs long (down to 68%)
+  until feathering the brake at pace dries the discs out
+  (`BRAKES WET` chip; assists ease their pace meanwhile, and the
+  handbrake never dulls). Pure logic (`wetBrakeFactor`,
+  `wettingRate`, `brakeDryingRate`, `createWetBrakeTracker`) in
+  `src/vehicle/wetBrakes.js` with unit tests.
 - **Wheel spray** — the tyres throw up the surface they're on: dust
   off-road, a rooster tail through water, wet-road mist in the rain,
   winter slush, and burnout/slide smoke on dry tarmac, thicker with

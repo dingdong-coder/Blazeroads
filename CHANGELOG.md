@@ -2,6 +2,22 @@
 
 ## Latest Changes
 
+- **Wet brakes**: water now soaks the brake discs instead of passing
+  through them untouched — wading a lake or a ford, splashing a deep
+  puddle or simply running rain spray at speed leaves the pedal
+  long, down to 68% of what is asked while fully soaked, until
+  feathering the brake at rolling speed heats the water off and
+  airflow finishes the drying. The HUD names the state while it
+  lasts (`BRAKES WET · FEATHER THE PEDAL TO DRY`, easing to
+  `BRAKES DAMP` as they come back), every assist holds a gentler
+  pace while the discs drip, rain spray alone only ever dampens
+  them, and the handbrake — a separate rear mechanism — never
+  dulls. The pure wetting/drying model lives in
+  `src/vehicle/wetBrakes.js` (`wetBrakeFactor`, `wettingRate`,
+  `brakeDryingRate`, `wetBrakeAssistCap`,
+  `createWetBrakeTracker`) with unit tests, fed each step in
+  `src/main.js` from the water under the wheels and folded into
+  the commanded pedal beside the brake-fade factor.
 - **Emergency vehicle approaching from behind**: an ambulance (a rescue
   unit offworld) now circulates astern of the player at 101–122 km/h
   with a red-and-blue light bar strobing and a synthesised siren
