@@ -174,6 +174,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   drive: cross one and it sheds grip and drags (aquaplaning that bites
   harder with speed), splashes off the tyres, and shows a
   `PUDDLE · AQUAPLANING` chip, so wet roads have geography to aim for.
+- **Sheep crossings** — seeded flocks gather on one verge behind a
+  red `SHEEP CROSSING` board every couple of kilometres and, as you
+  draw up, amble across the tarmac in a loose file (pale violet
+  flockbeasts offworld): ease off while the HUD calls
+  `SHEEP CROSSING · GIVE ROOM`, let the file clear (a horn hurries
+  it, a fast close approach startles the nearest sheep clear ahead
+  of you), and roll on — the assists hold the pace and wait at the
+  line on their own. Pure logic (`sheepCrossingLayout`,
+  `createSheepTracker`) in `src/world/sheepCrossings.js` with unit
+  tests.
 - **Roadside wildlife** — herds of deer (tall pale grazers offworld) graze
   the verge, heads up as you approach, then scatter clear of the road
   before you arrive; honk at them and they bolt early. A `WILDLIFE AHEAD`

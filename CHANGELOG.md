@@ -2,6 +2,28 @@
 
 ## Latest Changes
 
+- **Sheep crossings**: seeded flocks now own whole stretches of verge
+  every couple of kilometres — a file of woolly sheep (pale violet
+  flockbeasts offworld) gathered on one verge behind a red `SHEEP
+  CROSSING` advance board, so a long drive gains residents worth
+  waiting for instead of only bends to get through. As you draw up
+  the flock ambles across the tarmac sheep by sheep, leader first
+  and lambs strung out behind, and the HUD names it ahead and then
+  calls `SHEEP CROSSING · GIVE ROOM` while the file is on the road,
+  with a soft synthesised bleat as the flock steps out — ease off
+  for the crossing pace, let the file clear, and roll on. A car
+  that closes fast and close still startles the nearest sheep into
+  hurrying clear ahead of it (so nobody is ever hit), a held horn
+  starts the crossing earlier and hurries the whole file along, and
+  every assist holds the crossing pace and settles at the line
+  while anyone is on the tarmac. Backing away re-gathers the flock
+  on its verge for the next approach. The pure layout, amble,
+  scatter and wait-line logic lives in `src/world/sheepCrossings.js`
+  (`sheepCrossingLayout`, `createSheepTracker`, `sheepLabel`) with
+  unit tests, rendered as pooled ambling sheep in
+  `src/world/sheepView.js`, kept clear of stray random trees, rocks,
+  fences and houses by `src/world/props.js`, sounded by a bleat in
+  `src/audio.js`, and fed each step in `src/main.js`.
 - **A bus that stops**: one same-direction traffic slot is now a bus
   (a shuttle offworld) working a real timetable — cruising at
   40–50 km/h, braking gently with its brake lamps lit into the next

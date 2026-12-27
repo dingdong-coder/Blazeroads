@@ -56,6 +56,8 @@ import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability,
 import { createDrifts } from './world/driftView.js';
 import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTracker, CATTLE_GRID_ASSIST_M } from './world/cattleGrids.js';
 import { createCattleGrids } from './world/cattleGridView.js';
+import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
+import { createSheepCrossings } from './world/sheepView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createWetBrakeTracker, wetBrakeAssistCap } from './vehicle/wetBrakes.js';
@@ -277,6 +279,11 @@ const driftView = createDrifts(scene);
 // layout): steel bar pits and advance boards for farm crossings,
 // persisted across world rebuilds like the other views.
 const cattleGridView = createCattleGrids(scene);
+// Sheep crossing view (sheepView.js over the pure sheepCrossings.js
+// tracker): pooled woolly flocks amble the crossing line and advance
+// boards stand on the approach verge, persisted across world rebuilds
+// like the other views; posed per frame from the tracker snapshot.
+const sheepView = createSheepCrossings(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -317,6 +324,7 @@ function buildWorld() {
   traffic = createTraffic({ road, seed, location: settings.location });
   scene.add(traffic.group);
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
+  sheepTracker.reset(); // …and re-gathers its flocks on their verges (stale files never follow a new seed)
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
   viewpointTracker.reset(road.seed); // …and re-plants its scenic pull-outs (road.seed: the same seed the view lays out from)
@@ -402,6 +410,15 @@ let lastCattleGrid = null;
 let lastCattleGridAhead = null;
 let cattleGridCrossings = 0;
 let lastCattleGridCrossing = null;
+// Sheep crossings (sheepCrossings.js): the seeded flock at/near the
+// car — waiting on its verge, then ambling across in a file as the
+// car draws up. The tracker snapshot drives the pooled flock view,
+// the HUD chip, a bleat as the file steps out, and the assists'
+// crossing pace / settle-at-the-line stop pace while sheep are on
+// the tarmac ahead.
+const sheepTracker = createSheepTracker();
+let lastSheep = null;
+let lastSheepEvent = null;
 // Brake fade (brakeFade.js): the discs' heat tally — hard braking at
 // pace pours heat in, airflow at speed cools it back out, and past
 // the warm band the pedal the driver/assist asks for is scaled down
@@ -693,6 +710,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastVillage = null; // …nor keep easing to 30, or stop for peds, on the old stretch
   lastVillageEvent = null;
   villageTracker.reset(); // …nor send the old village's pedestrians stepping out
+  sheepTracker.reset(); // …nor send the old flock stepping out under the car
+  lastSheep = null;
+  lastSheepEvent = null;
   beamTracker.reset(); // …nor keep auto-dipping main beam for the old road's traffic
   spray.reset?.(); // a teleport must not leave the old plume hanging mid-road
   followGapForHud = null;
@@ -1153,6 +1173,27 @@ function simStep(dt) {
   }
   if (assistMode !== 'off' && lastVillage?.mustWait && lastVillage.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastVillage.stopSpeedMps);
+  }
+  // Sheep crossings: every assist holds the crossing pace while a
+  // flock is about ahead (sheepCrossings.js), and while the file is
+  // actually on the tarmac ahead it settles at the crossing line and
+  // waits its turn, exactly as at a zebra or a closed level crossing;
+  // the manual driver gets the HUD warning and a bleat as the flock
+  // steps out. A held horn hurries the file (and starts it earlier).
+  lastSheep = sheepTracker.update({
+    s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed, dt,
+    halfWidthM: road ? road.widthAt(carS) : null,
+    speedMps: vehicle.speed, honking, road,
+  });
+  if (lastSheep?.event) {
+    lastSheepEvent = lastSheep.event;
+    if (lastSheep.event.kind === 'started') audio.baa?.(0.9);
+  }
+  if (assistMode !== 'off' && lastSheep?.assistActive && lastSheep.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastSheep.recommendedMps);
+  }
+  if (assistMode !== 'off' && lastSheep?.mustWait && lastSheep.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastSheep.stopSpeedMps);
   }
   // Loose gravel stretches: every assist holds the stretch's own pace
   // while approaching or on the loose stone (gravel.js); the manual
@@ -1791,6 +1832,15 @@ function frame() {
     road, terrain, time: performance.now() / 1000, season: settings.season,
   });
 
+  // Sheep crossings: the flock poses from the tracker snapshot the
+  // sim read (sheepCrossings.js) — ambling the crossing line, waiting
+  // on its verge — with the advance boards for crossings in the
+  // streamed window.
+  sheepView.update(lastSheep?.sheep || [], {
+    road, terrain, time: performance.now() / 1000, location: settings.location,
+    crossings: road ? sheepCrossingLayout(carS - 140, carS + 1100, road.seed ?? seed) : [],
+  });
+
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
   // speed. Runs once per frame on the fresh traffic snapshot; the
@@ -2266,6 +2316,19 @@ function frame() {
     }
     return `CATTLE GRID AHEAD · IN ${Math.round(lastCattleGridAhead.distanceM)}m`;
   })() : null);
+  // Sheep-crossing chip: the flock ahead with its distance while
+  // approaching, then the call to give room while the file is on the
+  // tarmac (sheepCrossings.js).
+  ui.setSheep?.(started && !paused && lastSheep?.crossing ? (() => {
+    const label = sheepLabel(settings.location);
+    if (lastSheep.crossingDistanceM > -5 && lastSheep.onRoad > 0) {
+      return `${label} CROSSING · GIVE ROOM`;
+    }
+    if (lastSheep.crossingDistanceM > 0) {
+      return `${label} AHEAD · IN ${Math.round(lastSheep.crossingDistanceM)}m`;
+    }
+    return null;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Cyclist chip: the next rider ahead on the verge with their pace,
   // so the slowest leader on the road is read in time to give room
@@ -2622,6 +2685,9 @@ function frame() {
         village: lastVillage,
         villageEvent: lastVillageEvent,
         villagesEntered: villageTracker.villagesEntered,
+        sheep: lastSheep,
+        sheepEvent: lastSheepEvent,
+        sheepCrossingsCompleted: sheepTracker.crossingsCompleted,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

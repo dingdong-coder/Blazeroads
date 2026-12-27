@@ -141,6 +141,7 @@ export function createUI(callbacks) {
   const windscreenBadge = byId('windscreen-badge');
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
+  const sheepBadge = byId('sheep-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
@@ -191,6 +192,7 @@ export function createUI(callbacks) {
     setFord,
     setDrift,
     setCattleGrid,
+    setSheep,
     setCyclist,
     setEmergency,
     setBus,
@@ -926,6 +928,25 @@ export function createUI(callbacks) {
       lastCattleGridText = t;
     }
     cattleGridBadge.hidden = false;
+  }
+
+  // Sheep-crossing indicator: main names the flock ahead with its
+  // distance while approaching, and calls the crossing while the file
+  // is on the tarmac (sheepCrossings.js). Guarded, like setCattleGrid.
+  let lastSheepText = null;
+  function setSheep(text) {
+    if (!sheepBadge) return;
+    if (text == null || text === '') {
+      if (!sheepBadge.hidden) sheepBadge.hidden = true;
+      lastSheepText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastSheepText) {
+      sheepBadge.textContent = t;
+      lastSheepText = t;
+    }
+    sheepBadge.hidden = false;
   }
 
   // Cyclist indicator: main names the next rider ahead with its pace

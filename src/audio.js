@@ -835,6 +835,46 @@ export function createAudio() {
     } catch (e) { /* param scheduling unavailable headless */ }
   }
 
+  // Sheep baa (sheepCrossings.js): a short nasal bleat when a flock
+  // steps out across the road ahead — a sawtooth whose pitch sags
+  // while a fast tremolo gates the gain, so it reads as a call rather
+  // than a tone. One-shot per crossing, very quiet, safe no-op before
+  // unlock() and when muted (master already silences it).
+  function baa(strength = 1) {
+    if (disposed || !ctx || muted) return;
+    const now = ctx.currentTime;
+    const level = 0.05 * Math.max(0.2, Math.min(1, strength));
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(215, now + 0.38);
+      const gate = ctx.createGain();
+      gate.gain.setValueAtTime(0, now);
+      gate.gain.linearRampToValueAtTime(level, now + 0.05);
+      gate.gain.setValueAtTime(level, now + 0.3);
+      gate.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      const tremolo = ctx.createOscillator();
+      tremolo.type = 'square';
+      tremolo.frequency.value = 13;
+      const tremoloGain = ctx.createGain();
+      tremoloGain.gain.value = level * 0.55;
+      tremolo.connect(tremoloGain);
+      tremoloGain.connect(gate.gain);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 620;
+      filter.Q.value = 0.8;
+      osc.connect(filter);
+      filter.connect(gate);
+      gate.connect(master);
+      osc.start(now);
+      tremolo.start(now);
+      osc.stop(now + 0.5);
+      tremolo.stop(now + 0.5);
+    } catch (e) { /* param scheduling unavailable headless */ }
+  }
+
   // One soft bird phrase: a few rising/falling sine chirps. Scheduled
   // sparsely (see setAmbience) so it reads as a distant bird, not a loop.
   function birdPhrase(now, level) {
@@ -976,5 +1016,5 @@ export function createAudio() {
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setWasher, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setWasher, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, baa, setAmbience, dispose };
 }
