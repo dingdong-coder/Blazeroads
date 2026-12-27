@@ -328,6 +328,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   The assists ease their cruise pace off while the brakes cool. Pure
   logic (`brakeHeatingRate`, `brakeFadeFactor`, `brakeFadeAssistCap`)
   in `src/vehicle/brakeFade.js` with unit tests.
+- **Windscreen washer & road grime** — dust, gravel, drifts, ford
+  water and a leader's rain spray now coat the glass with a dried
+  film that neither airflow nor a plain sweep can clear: hold `B`
+  (D-pad left / touch Wash) to run the washer — spray hiss, a wiper
+  sweep, and the film washed away from a slowly refilling tank
+  (`GRIME ON THE GLASS · HOLD B TO WASH`). Pure logic extends
+  `src/vehicle/windscreen.js` (`createWindscreenTracker`) with unit
+  tests.
 - **Wet brakes** — brakes now soak like everything else that gets
   wet: wade a lake or a ford, splash a deep puddle or run rain
   spray at speed and the first pedal runs long (down to 68%)

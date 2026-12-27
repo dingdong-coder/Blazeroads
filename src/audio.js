@@ -66,6 +66,12 @@ export function createAudio() {
   let nextAmbientNoteAt = 0;
   let hornOn = false;
   let lastHornGain = 0;
+  // Windscreen washer (windscreen.js): a looping hiss of sprayed
+  // water, silent until setWasher(true) while the button is held.
+  let washerSrc = null;
+  let washerGain = null;
+  let washerOn = false;
+  let lastWasherGain = 0;
   // Emergency siren (emergency.js): a wailing two-tone oscillator whose
   // level follows the unit's urgency as it closes from astern.
   let sirenOsc = null;
@@ -394,6 +400,23 @@ export function createAudio() {
       hornOscA.start();
       hornOscB.start();
 
+      // Washer spray: looped noise through a bright bandpass, silent
+      // until setWasher(true) (windscreen.js washing state).
+      washerGain = ctx.createGain();
+      washerGain.gain.value = 0;
+      const washerFilter = ctx.createBiquadFilter();
+      washerFilter.type = 'bandpass';
+      washerFilter.frequency.value = 2400;
+      washerFilter.Q.value = 0.7;
+      washerFilter.connect(washerGain);
+      washerGain.connect(master);
+      washerSrc = ctx.createBufferSource();
+      washerSrc.buffer = noiseBuffer;
+      washerSrc.loop = true;
+      washerSrc.playbackRate.value = 1.3;
+      washerSrc.connect(washerFilter);
+      washerSrc.start();
+
       // Siren: a triangle wailing between ~660 and ~960 Hz (an LFO on
       // the frequency), silent until setEmergency raises it as the
       // unit closes in astern (emergency.js).
@@ -678,6 +701,20 @@ export function createAudio() {
     }
   }
 
+  // Held washer: `on` while the washer button is down and the tank
+  // still has spray (windscreen.js `washing`). Fast attack, slower
+  // release, idempotent per frame, safe before unlock().
+  function setWasher(on) {
+    if (disposed) return;
+    washerOn = !!on;
+    if (!ctx || !washerGain) return;
+    const target = washerOn ? 0.09 : 0;
+    if (Math.abs(target - lastWasherGain) > 0.001) {
+      washerGain.gain.setTargetAtTime(target, ctx.currentTime, washerOn ? 0.03 : 0.06);
+      lastWasherGain = target;
+    }
+  }
+
   // Emergency siren level 0..1 (emergency.js urgency): silent beyond
   // the horizon, swelling as the unit closes from astern, easing as
   // it pulls clear ahead. Outside-the-car sound: it rides the wind
@@ -917,6 +954,7 @@ export function createAudio() {
       try { if (passSrc) passSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscA) hornOscA.stop(); } catch (e) { /* already stopped */ }
       try { if (hornOscB) hornOscB.stop(); } catch (e) { /* already stopped */ }
+      try { if (washerSrc) washerSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (sirenOsc) sirenOsc.stop(); } catch (e) { /* already stopped */ }
       try { if (bumpSrc) bumpSrc.stop(); } catch (e) { /* already stopped */ }
       try { if (rumbleSrc) rumbleSrc.stop(); } catch (e) { /* already stopped */ }
@@ -938,5 +976,5 @@ export function createAudio() {
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setWasher, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, setAmbience, dispose };
 }

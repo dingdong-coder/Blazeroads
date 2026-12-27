@@ -19,10 +19,20 @@
 //                  mode 'off'|'intermittent'|'low'|'high',
 //                  wiping, wiperAngleDeg (park −55 … swept +55),
 //                  sweptAngleDeg (furthest reach of the last sweep) }
-//   windscreenAssistCap(coverage, cruiseMps)
+//   windscreenAssistCap(coverage, cruiseMps, grime = 0)
 //     → the cruise pace an assist holds through a covered glass:
 //                  untouched while the wipers keep up, easing off by
 //                  up to 15% once the glass is buried (never < 10 m/s).
+//
+// Road grime (added later): dust off-road, gravel, drifts, fords and
+// the spray thrown up by a leader in the rain also coat the glass —
+// and dried dirt neither dries in airflow nor wipes off clean (a
+// rain sweep only spreads it clearer). Holding the washer (`washer`
+// in the input, `B` / D-pad / touch Wash) sprays the glass, calls a
+// wiper sweep, and washes the grime away, draining a slowly
+// refilling tank (genuinely empty only while the tank catches up).
+//   → snapshot also carries { grime 0..1, grimeLevel, grimy, washing,
+//                  washerFluid 0..1, washerEmpty, obscured }
 //
 // Still zen rules — nothing to fail, no manual wiper switch to fumble,
 // just weather you can watch the glass gather and clear.
@@ -42,6 +52,16 @@ export const WINDSCREEN = {
   snowResidual: 0.34,    // snow smears: a sweep leaves more behind
   dryFullSpeedMps: 30,   // pace at which airflow drying is at its best
   dryRate: 0.45,         // glass-clearing rate (1/s) at full airflow
+  // Road grime: spray/dust thrown onto the glass while rolling.
+  grimeMildLevel: 0.18,  // grime from which the HUD names the film
+  grimeStrongLevel: 0.55, // …and from which the view reads as buried
+  grimeRate: 0.055,      // grime built per second at source strength 1
+  washerGrimeRate: 0.6,  // grime washed away per second while spraying
+  washerCoverageRate: 0.9, // rain/snow coverage cleared per second spraying
+  washerDrainRate: 0.16, // tank fraction spent per second spraying
+  washerRefillRate: 1 / 240, // tank fraction regained per second (4 min)
+  rainWipeGrimeFactor: 0.9, // a rain sweep leaves this share of the grime
+  snowWipeGrimeFactor: 0.97, // a snow sweep mostly smears it around
 };
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -51,10 +71,14 @@ function smoothstep(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
-function snapshot(coverage, kind, mode, wiping, wiperAngleDeg, sweptAngleDeg) {
+function snapshot(coverage, kind, mode, wiping, wiperAngleDeg, sweptAngleDeg, extra = {}) {
   const c = clamp(finiteOr(coverage, 0), 0, 1);
   const level = c >= WINDSCREEN.strongLevel ? 'strong'
     : c >= WINDSCREEN.mildLevel ? 'mild' : 'none';
+  const grime = clamp(finiteOr(extra.grime, 0), 0, 1);
+  const grimeLevel = grime >= WINDSCREEN.grimeStrongLevel ? 'strong'
+    : grime >= WINDSCREEN.grimeMildLevel ? 'mild' : 'none';
+  const washerFluid = clamp(finiteOr(extra.washerFluid, 1), 0, 1);
   return {
     coverage: c,
     level,
@@ -67,6 +91,18 @@ function snapshot(coverage, kind, mode, wiping, wiperAngleDeg, sweptAngleDeg) {
       WINDSCREEN.parkAngleDeg, WINDSCREEN.sweepAngleDeg),
     sweptAngleDeg: clamp(finiteOr(sweptAngleDeg, WINDSCREEN.parkAngleDeg),
       WINDSCREEN.parkAngleDeg, WINDSCREEN.sweepAngleDeg),
+    // Road film on the glass: unlike rain it does not dry off, and
+    // the washer is the honest way back to a clear view.
+    grime,
+    grimeLevel,
+    grimy: grimeLevel !== 'none',
+    grimeMild: grimeLevel === 'mild',
+    grimeStrong: grimeLevel === 'strong',
+    washing: !!extra.washing,
+    washerFluid,
+    washerEmpty: washerFluid <= 0.005,
+    // Whichever film — weather or grime — is covering the glass more.
+    obscured: Math.max(c, grime),
   };
 }
 
@@ -94,10 +130,14 @@ export function windscreenMode(coverage, kind, wiping) {
  * while the wipers are keeping up, easing off by up to 15% once the
  * glass is buried (never below 10 m/s — the drive stays flowing).
  */
-export function windscreenAssistCap(coverage, cruiseMps) {
+export function windscreenAssistCap(coverage, cruiseMps, grime = 0) {
   const cruise = finiteOr(cruiseMps, NaN);
   if (!Number.isFinite(cruise) || cruise <= 0) return cruiseMps;
-  const t = smoothstep(WINDSCREEN.strongLevel, 1, clamp(finiteOr(coverage, 0), 0, 1));
+  const obscured = Math.max(
+    clamp(finiteOr(coverage, 0), 0, 1),
+    clamp(finiteOr(grime, 0), 0, 1),
+  );
+  const t = smoothstep(WINDSCREEN.strongLevel, 1, obscured);
   if (t <= 0) return cruise;
   return Math.max(10, cruise * (1 - 0.15 * t));
 }
@@ -110,6 +150,9 @@ export function createWindscreenTracker() {
   let sweepKind = 'rain';
   let sweptAngle = WINDSCREEN.parkAngleDeg;
   let parkedFor = 0;     // seconds spent parked (un-swept) at this build-up
+  let grime = 0;         // dried road film on the glass (0..1)
+  let washerFluid = 1;   // washer tank fraction (0..1), slowly refilling
+  let washing = false;   // spraying this step (held washer + fluid left)
 
   function currentAngle() {
     if (!sweeping) return WINDSCREEN.parkAngleDeg;
@@ -132,7 +175,7 @@ export function createWindscreenTracker() {
     update(input = {}) {
       if (!input || typeof input !== 'object') {
         return snapshot(coverage, kind, windscreenMode(coverage, kind, sweeping),
-          sweeping, currentAngle(), sweptAngle);
+          sweeping, currentAngle(), sweptAngle, { grime, washing, washerFluid });
       }
       const dtRaw = finiteOr(input.dt, 0);
       const dt = dtRaw > 0 ? Math.min(dtRaw, 0.25) : 0;
@@ -156,6 +199,42 @@ export function createWindscreenTracker() {
         if (sheltered && input.hasWindscreen === false) coverage = 0;
         if (precip === 'none' && coverage < 0.02) kind = null;
 
+        // --- road grime & the washer ---------------------------------------
+        // Spray and dust thrown up by the tyres (off-road, gravel,
+        // drifts, fords, standing water, a leader's rooster tail in
+        // the rain — the caller folds those into `grime` 0..1) settle
+        // on the glass while rolling. Dried film does not dry off in
+        // airflow and a plain sweep only smears it clearer, so the
+        // washer is the way back: while held (and the tank has spray
+        // left) it washes grime and weather off and calls a sweep.
+        // The tank refills slowly on its own, so an emptied washer is
+        // a pause, never a punishment.
+        washing = false;
+        if (input.hasWindscreen === false) {
+          grime = 0;
+        } else {
+          const source = clamp(finiteOr(input.grime, 0), 0, 1);
+          if (source > 0) {
+            const rolling = 0.25 + 0.75 * smoothstep(0, 15, speed);
+            grime = clamp(grime + WINDSCREEN.grimeRate * source * rolling * dt, 0, 1);
+          }
+          if (input.washer === true && washerFluid > 0.005) {
+            washing = true;
+            washerFluid = clamp(washerFluid - WINDSCREEN.washerDrainRate * dt, 0, 1);
+            grime = clamp(grime - WINDSCREEN.washerGrimeRate * dt, 0, 1);
+            coverage = clamp(coverage - WINDSCREEN.washerCoverageRate * dt, 0, 1);
+            if (!sweeping && !input.inTunnel) {
+              sweeping = true;
+              sweepT = 0;
+              parkedFor = 0;
+              sweepKind = 'rain'; // a washer sweep runs at rain pace
+              sweptAngle = WINDSCREEN.parkAngleDeg;
+            }
+          } else {
+            washerFluid = clamp(washerFluid + WINDSCREEN.washerRefillRate * dt, 0, 1);
+          }
+        }
+
         // --- wiper scheduling --------------------------------------------
         // Parked time accumulates while droplets are on the glass; a
         // sweep is due once both the trigger coverage is reached and
@@ -175,6 +254,11 @@ export function createWindscreenTracker() {
             const residual = sweepKind === 'snow'
               ? WINDSCREEN.snowResidual : WINDSCREEN.rainResidual;
             coverage = clamp(coverage * residual, 0, 1);
+            // A wet sweep drags some film off; a dry/snowy blade mostly
+            // smears it. Only the washer truly washes grime away.
+            grime = clamp(grime * (sweepKind === 'snow'
+              ? WINDSCREEN.snowWipeGrimeFactor
+              : WINDSCREEN.rainWipeGrimeFactor), 0, 1);
           }
         } else if (!sheltered && kind && coverage >= WINDSCREEN.mildLevel) {
           parkedFor += dt;
@@ -192,7 +276,7 @@ export function createWindscreenTracker() {
       }
 
       return snapshot(coverage, kind, windscreenMode(coverage, kind, sweeping),
-        sweeping, currentAngle(), sweptAngle);
+        sweeping, currentAngle(), sweptAngle, { grime, washing, washerFluid });
     },
     // Clean glass: a vehicle swap arrives with a clear windscreen.
     reset() {
@@ -202,11 +286,15 @@ export function createWindscreenTracker() {
       sweepT = 0;
       sweptAngle = WINDSCREEN.parkAngleDeg;
       parkedFor = 0;
-      return snapshot(0, null, 'off', false, WINDSCREEN.parkAngleDeg, WINDSCREEN.parkAngleDeg);
+      grime = 0;
+      washerFluid = 1;
+      washing = false;
+      return snapshot(0, null, 'off', false, WINDSCREEN.parkAngleDeg, WINDSCREEN.parkAngleDeg,
+        { grime: 0, washing: false, washerFluid: 1 });
     },
     get state() {
       return snapshot(coverage, kind, windscreenMode(coverage, kind, sweeping),
-        sweeping, currentAngle(), sweptAngle);
+        sweeping, currentAngle(), sweptAngle, { grime, washing, washerFluid });
     },
   };
 }

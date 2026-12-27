@@ -1133,7 +1133,10 @@ export function createUI(callbacks) {
     const coverage = snap && Number.isFinite(snap.coverage)
       ? Math.max(0, Math.min(1, snap.coverage)) : 0;
     const wiping = !!(snap && snap.wiping);
-    const show = !!visible && (coverage > 0.01 || wiping);
+    const grime = snap && Number.isFinite(snap.grime)
+      ? Math.max(0, Math.min(1, snap.grime)) : 0;
+    const washing = !!(snap && snap.washing);
+    const show = !!visible && (coverage > 0.01 || wiping || grime > 0.01 || washing);
     if (!show) {
       if (lastGlassKey !== 'off') {
         lastGlassKey = 'off';
@@ -1144,7 +1147,7 @@ export function createUI(callbacks) {
     const angle = Number.isFinite(snap.wiperAngleDeg) ? snap.wiperAngleDeg : -55;
     const swept = Number.isFinite(snap.sweptAngleDeg) ? snap.sweptAngleDeg : angle;
     const kind = snap.kind === 'snow' ? 'snow' : 'rain';
-    const key = `${Math.round(coverage * 200)}|${Math.round(angle)}|${Math.round(swept)}|${kind}|${window.innerWidth}x${window.innerHeight}`;
+    const key = `${Math.round(coverage * 200)}|${Math.round(grime * 200)}|${washing ? 1 : 0}|${Math.round(angle)}|${Math.round(swept)}|${kind}|${window.innerWidth}x${window.innerHeight}`;
     if (key === lastGlassKey) return;
     lastGlassKey = key;
 
@@ -1173,6 +1176,26 @@ export function createUI(callbacks) {
       }
       return false;
     };
+    // Road grime film (windscreen.js): tan mottling laid over the
+    // glass in proportion to the build-up — densest where spray
+    // lands, and thinned inside the sector the blade has swept.
+    if (grime > 0.01) {
+      for (let i = 0; i < glassDrops.length; i++) {
+        const d = glassDrops[i];
+        if (d.t >= grime) continue;
+        const x = d.x * W;
+        const y = d.y * H;
+        const cleared = swept > -55 && inSweptSector(x, y);
+        const a = (cleared ? 0.10 : 0.34) * grime * (0.5 + d.t * 0.7);
+        const r = d.r * dpr * 7 * (1 + d.t);
+        ctx.fillStyle = d.t > 0.66
+          ? `rgba(96,78,48,${a.toFixed(3)})`
+          : `rgba(128,106,66,${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.62, d.t * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     for (const d of glassDrops) {
       if (d.t >= coverage) continue;
       const x = d.x * W;
@@ -1197,7 +1220,7 @@ export function createUI(callbacks) {
       }
     }
     // The blades themselves, sweeping from their park position.
-    if (wiping || coverage > 0.03) {
+    if (wiping || coverage > 0.03 || washing) {
       const rad = angle * Math.PI / 180;
       ctx.strokeStyle = 'rgba(14,17,21,0.72)';
       ctx.lineCap = 'round';

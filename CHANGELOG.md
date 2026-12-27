@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Windscreen washer & road grime**: whatever the tyres throw up now
+  coats the glass the driver looks through — dust off-road, gravel,
+  wind-blown drifts, ford water and a leader's spray when drafting
+  close behind in the rain all settle as a dried film that airflow
+  cannot dry off and a plain wiper sweep only smears clearer, so a
+  long dirty stretch finally needs the washer instead of patience.
+  Holding `B` (gamepad D-pad left, or the touch Wash button) sprays
+  the glass with a hiss from the washer pump, calls a wiper sweep,
+  and washes the film, the rain and the snow away tool by tool,
+  while the HUD names the state (`GRIME ON THE GLASS · HOLD B TO
+  WASH`, `WASHER RUNNING · GLASS CLEARING`) and every assist holds a
+  gentler pace while the glass stays filmed. The tank drains while
+  spraying and refills slowly on its own, so an emptied washer is a
+  short pause rather than a punishment, the bike still has no glass
+  to clean, and a vehicle swap arrives on clean glass with a full
+  tank. The extended pure coverage/grime/tank model lives in
+  `src/vehicle/windscreen.js` (`createWindscreenTracker`,
+  `windscreenAssistCap` with its grime term) with unit tests, fed
+  each step in `src/main.js` from the surfaces under the wheels and
+  the slipstream, rendered as a mottled film in `src/ui.js`, and
+  sounded by a spray channel in `src/audio.js`.
 - **Wet brakes**: water now soaks the brake discs instead of passing
   through them untouched — wading a lake or a ford, splashing a deep
   puddle or simply running rain spray at speed leaves the pedal

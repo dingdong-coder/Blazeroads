@@ -716,7 +716,7 @@ const ui = createUI();
 ui.setHUDVisible?.(true); // unhide #hud (starts hidden in HTML); CSS gates on is-driving
 input.attachTouch?.({
   steer: $('touch-steer'), throttle: $('touch-throttle'),
-  boost: $('touch-boost'), handbrake: $('touch-handbrake'), horn: $('touch-horn'),
+  boost: $('touch-boost'), handbrake: $('touch-handbrake'), horn: $('touch-horn'), washer: $('touch-washer'),
 });
 if (input.onAction !== undefined) input.onAction = onAction;
 ui.onSetting = onSetting;
@@ -1004,6 +1004,7 @@ let firstFrame = true;
 function simStep(dt) {
   const raw = input.getState();
   let { throttle, brake, steer, boost, handbrake } = raw;
+  const washerHeld = !!raw.washer;
   const prevCarS = carS; // for the crossing-barrier resolution below
   vehicle.s = carS;
 
@@ -1044,7 +1045,8 @@ function simStep(dt) {
   // glass faster than the wipers clear it, every assist eases its
   // held pace off; the manual driver gets the droplets and the chip.
   if (assistMode !== 'off') {
-    assistCruiseSpeed = windscreenAssistCap(lastWindscreen?.coverage ?? 0, assistCruiseSpeed);
+    assistCruiseSpeed = windscreenAssistCap(
+      lastWindscreen?.coverage ?? 0, assistCruiseSpeed, lastWindscreen?.grime ?? 0);
   }
   // Dazzled eyes (dazzle.js): while the afterimage of an oncoming beam
   // lingers, every assist holds a gentler pace until the spots clear;
@@ -1447,6 +1449,19 @@ function simStep(dt) {
   lastWindscreen = windscreenTracker.update({
     dt, precipitation: envSurface.precipitation, speedMps: vehicle.speed,
     inTunnel: !!lastTunnel?.inside, hasWindscreen: settings.vehicle !== 'bike',
+    // Road grime (windscreen.js): whatever the tyres throw up this
+    // step — off-road dust, a gravel stretch, a drift, a ford or
+    // standing water, plus a leader's spray when drafting close
+    // behind in the rain — coats the glass and stays until washed.
+    grime: Math.max(
+      g.onRoad ? 0 : 0.7,
+      g.onRoad && lastGravel?.inside ? lastGravel.strength : 0,
+      g.onRoad && lastDrift ? lastDrift.strength : 0,
+      g.onRoad && lastFord?.inside ? lastFord.strength * 0.8 : 0,
+      inWater ? 0.8 : 0,
+      envSurface.precipitation === 'rain' ? (draftStrength || 0) * 0.7 : 0,
+    ),
+    washer: washerHeld,
   });
   // Oncoming-headlight dazzle (dazzle.js): the freshest traffic snapshot's
   // oncoming beams, weighed by how squarely their lamps line up with this
@@ -1732,6 +1747,8 @@ function frame() {
   // the edge (trafficFollow.js applyHornReaction). Silenced on pause.
   honking = Boolean(started && !paused && input.getState().horn);
   audio.setHorn?.(honking);
+  // Washer spray hiss while the jets run on the grimy glass.
+  audio.setWasher?.(started && !paused && !!lastWindscreen?.washing);
   trafficGlowLevel = computeTrafficGlow({
     timeOfDay: settings.timeOfDay, weather: settings.weather,
   });
@@ -2298,7 +2315,22 @@ function frame() {
   // sweep or a faster road opens the view (windscreen.js). The droplet
   // overlay shows only in hood/cockpit views, where the driver looks
   // through the glass; the 3D blades sweep in every view.
-  ui.setWindscreen?.(started && !paused && lastWindscreen?.level && lastWindscreen.level !== 'none' ? (() => {
+  ui.setWindscreen?.(started && !paused && lastWindscreen && (lastWindscreen.washing
+    || (lastWindscreen.level && lastWindscreen.level !== 'none')
+    || (lastWindscreen.grimeLevel && lastWindscreen.grimeLevel !== 'none')) ? (() => {
+    // A running washer or a grimy film outranks the weather on the
+    // glass: drying dirt stays until it is washed (windscreen.js).
+    if (lastWindscreen.washing) return 'WASHER RUNNING · GLASS CLEARING';
+    if (lastWindscreen.grimeStrong) {
+      return lastWindscreen.washerEmpty
+        ? 'GLASS BURIED IN GRIME · WASHER REFILLING'
+        : 'GLASS BURIED IN GRIME · HOLD B TO WASH';
+    }
+    if (lastWindscreen.grimy) {
+      return lastWindscreen.washerEmpty
+        ? 'GRIME ON THE GLASS · WASHER REFILLING'
+        : 'GRIME ON THE GLASS · HOLD B TO WASH';
+    }
     const noun = lastWindscreen.kind === 'snow' ? 'SNOW' : 'RAIN';
     return lastWindscreen.strong
       ? `GLASS BURIED IN ${noun} · EASE OFF FOR VIEW`
