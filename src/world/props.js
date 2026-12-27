@@ -21,6 +21,7 @@ import { rockfallLayout } from './rockfall.js';
 import { fordLayout } from './fords.js';
 import { driftLayout } from './drifts.js';
 import { cattleGridLayout } from './cattleGrids.js';
+import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -259,6 +260,16 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return cattleGridLayout(s - pad, s + pad, sd)
       .some((gr) => s >= gr.s0 - pad && s <= gr.s1 + pad);
+  }
+
+  // Bus stops (buses.js): the shelter and its sign own the verge there,
+  // so random trees, rocks, fences and houses keep clear rather than
+  // rooting through the timetable's stop.
+  function inBusStop(s, pad = 14) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return busStopLayout(s - pad, s + pad, sd)
+      .some((st) => s >= st.s - 8 - pad * 0.4 && s <= st.s + 8 + pad * 0.4);
   }
 
   const group = new THREE.Group();
@@ -537,6 +548,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inFord(near.s, 4)) continue; // nothing roots in the stream
       if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing roots in the drift
       if (near.dist < near.width + 16 && inCattleGrid(near.s, 4)) continue; // nothing roots on the grid
+      if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing roots in the shelter
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -558,6 +570,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inFord(near.s, 4)) continue; // nothing sits in the stream
       if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing sits in the drift
       if (near.dist < near.width + 16 && inCattleGrid(near.s, 4)) continue; // nothing sits on the grid
+      if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing sits in the shelter
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -764,7 +777,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inBusStop(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / shelter replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -867,6 +880,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inFord(centreS, 12)) continue; // nobody builds in the stream
       if (inDrift(centreS, 12)) continue; // nobody builds in the drift
       if (inCattleGrid(centreS, 12)) continue; // nobody builds on the grid
+      if (inBusStop(centreS, 12)) continue; // nobody builds through the shelter
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

@@ -2,6 +2,29 @@
 
 ## Latest Changes
 
+- **A bus that stops**: one same-direction traffic slot is now a bus
+  (a shuttle offworld) working a real timetable — cruising at
+  40–50 km/h, braking gently with its brake lamps lit into the next
+  glass shelter on the verge (every 850 m of road, never in a tunnel
+  bore, on a bridge deck or through a village), sliding its door open
+  and flashing its hazards while it dwells for 4–8 seconds, then
+  pulling away to the stop after — so for the first time traffic
+  stops for a reason of its own and everything behind it, car or
+  player, bunches up at the shelter and passes wide when it can. The
+  HUD names the bus whatever it is doing (`BUS AHEAD · 44 km/h`,
+  escalating to `BUS STOPPING` and `BUS AT STOP · GIVE ROOM`), cars
+  queue behind its dwell through the usual follow logic, full
+  Autodrive follows, waits and passes it like any stopped leader, a
+  horn earns a moving bus only a gentle lift and a dwelling bus none
+  at all, and a recycled bus re-arms its timetable from wherever it
+  respawns. The pure stop-grid, dwell, approach-profile and schedule
+  logic lives in `src/vehicle/buses.js` (`busStopLayout`,
+  `nextBusStopS`, `busSpeedCapMps`, `stepBusSchedule`,
+  `nearestBusAhead`) with unit tests, folded into
+  `effectiveCruiseMps` in `src/vehicle/trafficFollow.js`, rendered as
+  the stopping bus in `src/vehicle/traffic.js` and its shelters in
+  `src/world/busStopView.js`, kept clear by `src/world/props.js`, and
+  fed each step in `src/main.js`.
 - **Windscreen washer & road grime**: whatever the tyres throw up now
   coats the glass the driver looks through — dust off-road, gravel,
   wind-blown drifts, ford water and a leader's spray when drafting

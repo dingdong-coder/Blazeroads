@@ -64,6 +64,8 @@ import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
 import { createDazzleTracker, dazzleAssistCap } from './vehicle/dazzle.js';
 import { nearestCyclistAhead, cyclistLabel } from './vehicle/cyclists.js';
+import { nearestBusAhead, busLabel, busStopLayout } from './vehicle/buses.js';
+import { createBusStops } from './world/busStopView.js';
 import { computeEmergencyEncounter, emergencyAssistCap, emergencyYieldLaneM, emergencyLabel, EMERGENCY_YIELD_ASSIST_M } from './vehicle/emergency.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
@@ -221,6 +223,10 @@ const wildlifeView = createWildlife(scene);
 // speedZones.js layout): signed boards + camera pairs persist across
 // world rebuilds, repositioned per zone as they enter the window.
 const speedZoneView = createSpeedZones(scene);
+// Bus stop view (busStopView.js over the pure timetable stops in
+// buses.js): glass shelters + BUS signs on the driver's verge, centred
+// where the bus dwells, persisted across world rebuilds like the others.
+const busStopView = createBusStops(scene);
 // Roadworks view (roadworkView.js over the pure roadworks.js layout):
 // signed shoulder closures with cones, barriers and a works van,
 // repositioned per site as they enter the streamed window.
@@ -1872,6 +1878,12 @@ function frame() {
     speedZoneLayout(carS - 120, carS + 1100, road?.seed ?? seed),
     { road, terrain },
   );
+  // Roadside picture: the bus shelters the timetable stops at, in the
+  // streamed window (busStopView.js over buses.js stops).
+  busStopView.update(
+    busStopLayout(carS - 120, carS + 1100, road?.seed ?? seed),
+    { road, terrain },
+  );
   // Roadside picture: advance board, cone taper, barriers, van and
   // crew for works sites in the streamed window (beacon pulsing).
   roadworkView.update(
@@ -2265,6 +2277,22 @@ function frame() {
     const unit = settings.units === 'mph' ? 'mph' : 'km/h';
     const pace = Math.round(ahead.speedMps * 3.6 * conv);
     return `${cyclistLabel(settings.location)} AHEAD · ${pace} ${unit} · IN ${Math.round(ahead.distanceM)}m`;
+  })() : null);
+  // Bus chip: the next bus ahead with its pace, escalating to its stop
+  // work — braking in for the shelter, then dwelling at it — so the
+  // longest leader on the road is read before the queue behind it is
+  // (buses.js).
+  ui.setBus?.(started && !paused ? (() => {
+    const ahead = nearestBusAhead({ s: carS, agents: traffic?.getAgents?.() || [] });
+    if (!ahead) return null;
+    const label = busLabel(settings.location);
+    const dist = Math.max(0, Math.round(ahead.distanceM));
+    if (ahead.dwelling) return `${label} AT STOP · GIVE ROOM`;
+    if (ahead.stopping) return `${label} STOPPING · IN ${dist}m`;
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const pace = Math.round(ahead.speedMps * 3.6 * conv);
+    return `${label} AHEAD · ${pace} ${unit} · IN ${dist}m`;
   })() : null);
   // Emergency chip: the unit astern with its distance while it
   // closes, the plea to pull over while the car is still in its path,

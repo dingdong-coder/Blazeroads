@@ -143,6 +143,7 @@ export function createUI(callbacks) {
   const cattleGridBadge = byId('cattlegrid-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
+  const busBadge = byId('bus-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
@@ -192,6 +193,7 @@ export function createUI(callbacks) {
     setCattleGrid,
     setCyclist,
     setEmergency,
+    setBus,
     setBrakes,
     setTyres,
     setGlare,
@@ -962,6 +964,25 @@ export function createUI(callbacks) {
       lastEmergencyText = t;
     }
     emergencyBadge.hidden = false;
+  }
+
+  // Bus indicator: main names the bus ahead and what its timetable is
+  // doing (rolling, stopping, dwelling at the shelter) (buses.js).
+  // Guarded, like setCyclist.
+  let lastBusText = null;
+  function setBus(text) {
+    if (!busBadge) return;
+    if (text == null || text === '') {
+      if (!busBadge.hidden) busBadge.hidden = true;
+      lastBusText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBusText) {
+      busBadge.textContent = t;
+      lastBusText = t;
+    }
+    busBadge.hidden = false;
   }
 
   // Brake-fade indicator: main shows it while the discs run warm or

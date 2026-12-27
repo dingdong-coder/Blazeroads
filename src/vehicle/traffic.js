@@ -18,6 +18,10 @@ import {
   emergencyCruiseMps, emergencyLaneTarget, emergencyFlash,
   EMERGENCY_LENGTH_M, EMERGENCY_WIDTH_M, EMERGENCY_RIGHT_LANE_M,
 } from './emergency.js';
+import {
+  isBusIndex, busCruiseMps, resetBusSchedule, stepBusSchedule, busStopping,
+  BUS_LENGTH_M, BUS_WIDTH_M, BUS_LANE_M, BUS_STOP_LANE_M,
+} from './buses.js';
 
 // Fake headlight beam length (m). The cone is additive and unlit, so it
 // costs no real lights; trafficLights.js decides how visible it is.
@@ -362,6 +366,99 @@ function makeCyclist(rng, offworld) {
   };
 }
 
+const BUS_PAINTS = [0x1f7a6d, 0xb3392e, 0xd8cfb8, 0x2e5e8a];
+
+// The bus (buses.js): a tall, long single-decker (a shuttle offworld,
+// same silhouette, cooler trim) modelled facing -z like the cars.
+// The window band, destination box and the sliding door on the verge
+// side are what name it; in update() the door slides back and the
+// corner hazards flash while the timetable dwell runs.
+function makeBus(rng, offworld) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  const paint = new THREE.MeshStandardMaterial({
+    color: offworld ? 0xd8d3c3 : BUS_PAINTS[rng.int(BUS_PAINTS.length)],
+    roughness: 0.4, metalness: 0.35,
+  });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x141c26, roughness: 0.18, metalness: 0.35 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.7, metalness: 0.4 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: offworld ? 0x2bd9c0 : 0xf2f0ea, roughness: 0.45, metalness: 0.2,
+    emissive: offworld ? 0x1f8a7a : 0x000000, emissiveIntensity: offworld ? 0.5 : 0,
+  });
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.95 });
+  const len = BUS_LENGTH_M;
+  function box(w, h, d, mat, x, y, z) {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.06), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    return m;
+  }
+  box(BUS_WIDTH_M, 2.05, len, paint, 0, 1.62, 0);              // body
+  box(BUS_WIDTH_M + 0.04, 0.8, len * 0.86, glass, 0, 2.12, 0.25); // window band
+  box(BUS_WIDTH_M - 0.7, 0.85, 0.1, glass, 0, 2.05, -len / 2 - 0.01); // windshield
+  box(BUS_WIDTH_M + 0.06, 0.3, len * 0.94, trimMat, 0, 1.18, 0);   // side stripe band
+  box(BUS_WIDTH_M - 0.9, 0.22, len * 0.55, darkMetal, 0, 2.76, 0.3); // roof pod
+  // Destination box over the windshield, lit like a sign at dusk.
+  const destMat = new THREE.MeshStandardMaterial({
+    color: 0x3a2a00, emissive: 0xffaa00, emissiveIntensity: 1.1, roughness: 0.4,
+  });
+  box(1.5, 0.34, 0.08, destMat, 0, 2.62, -len / 2 - 0.02);
+  // Doorway recess + sliding door on the verge side (+x), behind the
+  // front wheel. update() slides the panel rearward while dwelling.
+  box(0.06, 1.85, 1.05, darkMetal, BUS_WIDTH_M / 2 + 0.01, 1.32, -3.35);
+  const door = box(0.09, 1.85, 1.0, paint, BUS_WIDTH_M / 2 + 0.04, 1.32, -3.35);
+  door.userData.baseZ = -3.35;
+  const wheels = [];
+  const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.3, 16);
+  wheelGeo.rotateZ(Math.PI / 2);
+  for (const sx of [-1.08, 1.08]) for (const sz of [-len / 2 + 1.5, len / 2 - 1.6]) {
+    const w = new THREE.Mesh(wheelGeo, tyreMat);
+    w.position.set(sx, 0.48, sz);
+    w.userData.radius = 0.48;
+    w.castShadow = true;
+    group.add(w);
+    wheels.push(w);
+  }
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff2cf, emissive: 0xffdf9e, emissiveIntensity: 1.6, roughness: 0.4,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 1.2, roughness: 0.4,
+  });
+  const hazardMat = new THREE.MeshStandardMaterial({
+    color: 0x553300, emissive: 0xff9900, emissiveIntensity: 0.15, roughness: 0.4,
+  });
+  for (const sx of [-0.85, 0.85]) {
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.06), headMat);
+    h.position.set(sx, 0.95, -len / 2 - 0.02);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.06), tailMat);
+    t.position.set(sx, 0.95, len / 2 + 0.02);
+    const hzF = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.06), hazardMat);
+    hzF.position.set(sx > 0 ? 1.14 : -1.14, 1.78, -len / 2 - 0.02);
+    const hzR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.06), hazardMat);
+    hzR.position.set(sx > 0 ? 1.14 : -1.14, 1.78, len / 2 + 0.02);
+    group.add(h, t, hzF, hzR);
+  }
+  const beamGeo = new THREE.CylinderGeometry(0.14, 1.3, BEAM_LENGTH_M, 18, 1, true);
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf9e, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.set(0, 0.95, -len / 2 - BEAM_LENGTH_M / 2);
+  beam.renderOrder = 5;
+  beam.visible = false;
+  group.add(beam);
+  return {
+    group, wheels, length: len, width: BUS_WIDTH_M,
+    tailMat, headMat, beam, beamMat, door, hazardMat,
+  };
+}
+
 // The emergency vehicle (emergency.js): a tall white van — a rescue
 // unit offworld, same silhouette, cooler trim — modelled facing -z
 // like the cars. What makes it read at 300 m is the light bar: red
@@ -457,15 +554,20 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
     // the slowest, narrowest leaders on the road.
     const tractor = !oncoming && isTractorIndex(i);
     const cyclist = !oncoming && isCyclistIndex(i);
+    // One same-direction slot (index 3, buses.js) is the bus: it works
+    // a timetable of verge stops instead of holding a constant pace.
+    const bus = !oncoming && isBusIndex(i);
     const built = cyclist ? makeCyclist(rng, offworld)
+      : bus ? makeBus(rng, offworld)
       : tractor ? makeTractor(rng, offworld) : makeTrafficCar(rng);
     const { group: carGroup, wheels, length, tailMat, headMat, beam, beamMat } = built;
     group.add(carGroup);
     const cruise = cyclist
       ? cyclistCruiseMps(rng.next())
+      : bus ? busCruiseMps(rng.next())
       : tractor ? tractorCruiseMps(rng.next())
       : oncoming ? rng.range(17, 25) : rng.range(15, 23);
-    agents.push({
+    const agent = {
       group: carGroup,
       wheels,
       tailMat,
@@ -476,8 +578,13 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       beaconPhase: rng.range(0, Math.PI * 2),
       pedalL: built.pedalL || null,
       pedalR: built.pedalR || null,
+      door: built.door || null,
+      doorK: 0, // 0 shut → 1 open (bus dwell slide, set in update())
+      hazardMat: built.hazardMat || null,
+      // Bus timetable state (buses.js): armed by resetBusSchedule below.
+      busState: 'running', busDwelling: false, dwellT: 0, nextStopS: 0,
       width: built.width || 1.8,
-      kind: cyclist ? 'cyclist' : tractor ? 'tractor' : 'car',
+      kind: cyclist ? 'cyclist' : bus ? 'bus' : tractor ? 'tractor' : 'car',
       beamK: 0, // current beam strength (trafficLights.js), for debug/tests
       length,
       s: 250 + i * 140 + rng.range(0, 80),
@@ -486,9 +593,11 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       braking: false,
       dir: oncoming ? -1 : 1,
       hornT: 0, edgeT: 0, // horn-reaction timers (see trafficFollow.js)
-      lane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : 1.75,
-      occupiedLane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : 1.75, // width-clamped lane, set in update()
-    });
+      lane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : bus ? BUS_LANE_M : 1.75,
+      occupiedLane: oncoming ? -1.75 : cyclist ? CYCLIST_LANE_M : bus ? BUS_LANE_M : 1.75, // width-clamped lane, set in update()
+    };
+    if (bus) resetBusSchedule(agent, seed);
+    agents.push(agent);
   }
   // One emergency vehicle beyond the roster (emergency.js): it starts
   // astern of the player and catches up at urgency pace, swinging out
@@ -527,7 +636,7 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
   }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
-  const snapshot = agents.map((a) => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, width: a.width || 1.8, braking: false, horned: false, beam: 0, kind: 'car' }));
+  const snapshot = agents.map((a) => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, width: a.width || 1.8, braking: false, horned: false, beam: 0, kind: 'car', dwelling: false, stopping: false, nextStopS: NaN }));
   let elapsedS = 0; // beacon pulse clock (tractors only)
   return {
     group,
@@ -538,6 +647,11 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         s.horned = (a.hornT || 0) > 0 || (a.edgeT || 0) > 0;
         s.beam = a.beamK || 0;
         s.kind = a.kind || 'car';
+        // Bus timetable picture (buses.js): the HUD names a dwelling or
+        // stopping bus ahead, and autodrive sees its real pace.
+        s.dwelling = a.kind === 'bus' && (a.busState === 'dwell' || !!a.busDwelling);
+        s.stopping = a.kind === 'bus' && busStopping(a);
+        s.nextStopS = a.kind === 'bus' ? a.nextStopS : NaN;
       }
       return snapshot;
     },
@@ -585,6 +699,17 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         const k = Math.min(1, stepDt * 2.2);
         unit.lane += (target.lane - unit.lane) * k;
       }
+      // The bus works its timetable (buses.js) before the follow step
+      // reads it: advance running→dwell at its stop, and edge toward
+      // the shelter lane as the stop comes up so the dwell reads as a
+      // stop at the kerb, not a car that simply halted mid-lane.
+      for (const a of agents) {
+        if (a.kind !== 'bus') continue;
+        stepBusSchedule(a, stepDt, seed);
+        const distToStop = Number.isFinite(a.nextStopS) ? a.nextStopS - a.s : Infinity;
+        const laneTarget = (a.busDwelling || distToStop < 120) ? BUS_STOP_LANE_M : BUS_LANE_M;
+        a.lane += (laneTarget - a.lane) * Math.min(1, stepDt * 1.2);
+      }
       // A held horn startles the nearest car ahead (pull-away / edge hug).
       if (honk) applyHornReaction(agents, honk);
       // Car following: a faster car settling in behind a slower leader
@@ -625,6 +750,9 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
           a.speed = a.cruise;
           a.braking = false;
           a.hornT = 0; a.edgeT = 0;
+          // A recycled bus re-arms its timetable from the new arclength
+          // (buses.js) instead of dwelling at a stale stop behind it.
+          if (a.kind === 'bus') { resetBusSchedule(a, seed); a.lane = BUS_LANE_M; a.doorK = 0; }
         }
         // Lamp glow by scene + distance (trafficLights.js): oncoming
         // lamps announce a car well beyond its beam cone, and fade to
@@ -650,6 +778,21 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
           const flash = emergencyFlash(elapsedS + (a.beaconPhase || 0));
           a.flashRedMat.emissiveIntensity = 0.25 + 3.2 * flash.red;
           a.flashBlueMat.emissiveIntensity = 0.25 + 3.2 * flash.blue;
+        }
+        // Bus dwell picture (buses.js): the door slides rearward open
+        // while the bus sits at its stop and the corner hazards flash,
+        // so a following driver reads "stopped for passengers" rather
+        // than a mysteriously halted wagon.
+        if (a.kind === 'bus') {
+          const doorTarget = (a.busState === 'dwell' || a.busDwelling) ? 1 : 0;
+          a.doorK = a.doorK || 0;
+          a.doorK += (doorTarget - a.doorK) * Math.min(1, stepDt * 5);
+          if (a.door) a.door.position.z = (a.door.userData.baseZ || 0) + a.doorK * 1.02;
+          if (a.hazardMat) {
+            a.hazardMat.emissiveIntensity = doorTarget
+              ? (Math.sin(elapsedS * 6 + (a.beaconPhase || 0)) > 0 ? 3.2 : 0.15)
+              : 0.15;
+          }
         }
         // Tractor beacon: a steady pulse so a slow vehicle reads from
         // behind and round bends; brighter in dim scenes.

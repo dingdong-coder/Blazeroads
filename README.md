@@ -75,6 +75,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   worth following or overtaking. Honk at one and it edges toward the
   verge instead of speeding away. Pure logic (`isTractorIndex`,
   `tractorCruiseMps`) in `src/vehicle/tractors.js` with unit tests.
+- **A bus that stops** — one same-direction slot is now a bus
+  (shuttle offworld) working a timetable: it brakes into its next
+  glass shelter every 850 m (never in a tunnel, on a bridge or in a
+  village), dwells a few seconds with door open and hazards flashing,
+  then pulls away — and the queue behind it, player included, bunches
+  up and passes wide. The HUD names it rolling, stopping and dwelling
+  (`BUS AT STOP · GIVE ROOM`); honking at a dwelling bus changes
+  nothing. Pure logic (`busStopLayout`, `busSpeedCapMps`,
+  `stepBusSchedule`, `nearestBusAhead`) in `src/vehicle/buses.js`
+  with unit tests.
 - **Emergency vehicle astern** — an ambulance (rescue unit offworld)
   circulates behind you at 101–122 km/h, light bar strobing and siren
   swelling as it closes: pull over toward the verge (`AMBULANCE

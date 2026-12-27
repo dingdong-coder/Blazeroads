@@ -577,6 +577,17 @@ kbd {
   display: none;
 }
 
+.bus-badge {
+  background: rgba(13, 148, 136, 0.18);
+  border-color: rgba(45, 212, 191, 0.65);
+  color: #ccfbf1;
+  font-weight: 700;
+}
+
+.bus-badge[hidden] {
+  display: none;
+}
+
 .brakes-badge {
   background: rgba(248, 113, 113, 0.16);
   border-color: rgba(248, 113, 113, 0.65);

@@ -21,6 +21,7 @@
 
 import { tractorHornCruiseMps } from './tractors.js';
 import { cyclistHornCruiseMps } from './cyclists.js';
+import { busSpeedCapMps } from './buses.js';
 
 export const TRAFFIC_FOLLOW = {
   minGapM: 4,       // bumper gap wanted when stopped behind a leader
@@ -92,6 +93,10 @@ export function desiredGapM(speed) {
 // sideways, wobbling as it goes.
 export function effectiveCruiseMps(a) {
   const cruise = agentCruise(a);
+  // A bus (kind 'bus', buses.js) answers to its timetable instead of
+  // its cruise: the schedule cap brakes it gently into its next stop
+  // and holds it at 0 while it dwells there, horn or no horn.
+  if (a?.kind === 'bus') return busSpeedCapMps(a);
   if (finiteOr(a?.hornT, 0) > 0) {
     if (a?.kind === 'cyclist') return cyclistHornCruiseMps(cruise);
     if (a?.kind === 'tractor') return tractorHornCruiseMps(cruise);
@@ -208,7 +213,10 @@ export function stepTrafficAgents(agents, dt) {
     targets[i] = target;
     const dv = clamp(target - a.speed, -TRAFFIC_FOLLOW.brake * stepDt, TRAFFIC_FOLLOW.accel * stepDt);
     const next = Math.max(0, a.speed + dv);
-    a.braking = target < a.speed - 0.4 && info != null;
+    // Brake lamps flare for a leader — and for a bus braking into its
+    // stop (or sitting dwelling with the cap at 0), so the car behind
+    // reads the stop coming instead of the bus simply slowing.
+    a.braking = target < a.speed - 0.4 && (info != null || a.kind === 'bus');
     a.speed = next;
   }
 
