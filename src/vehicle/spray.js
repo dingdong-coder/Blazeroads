@@ -11,6 +11,7 @@
 //   off-road, other seasons → 'dust'
 //   in a road ford            → 'water' (rooster tail through the stream)
 //   on a loose gravel stretch → 'dust' (tarmac gone: stone plume at pace)
+//   on a farm-gate mud slick  → 'mud'  (brown earth off every tyre)
 //   in a wind-blown drift     → 'snow'/'dust' (the pile boils off the tyres)
 //   wet road (rain)         → 'spray'  (fine mist off the rear tyres)
 //   wintry road             → 'snow'   (slush, gentler)
@@ -25,7 +26,7 @@
 //   input: { speed, latSpeed?, handbrake?, throttle?,
 //            wheels?: [{ slipRatio?, alpha? }], slipRatio?,
 //            onRoad?, inWater?, ford?: 0..1 stream strength,
-//            gravel?: 0..1 loose-stone strength,
+//            gravel?: 0..1 loose-stone strength, mud?: 0..1 slick strength,
 //            drift?: 0..1 drift strength, driftKind?: 'snow'|'leaves'|'dust',
 //            precipitation?: 'rain'|'snow'|'none', season? }
 // → null or { kind, strength (0..1), ratePerSec, sizeM, lifeS,
@@ -51,6 +52,7 @@ const KINDS = {
   spray: { rate: 85, sizeM: 0.18, lifeS: 0.7, kickMps: 3.1, riseMps: 0.6, emitters: 'rear' },
   snow: { rate: 95, sizeM: 0.24, lifeS: 0.9, kickMps: 2.4, riseMps: 0.9, emitters: 'all' },
   smoke: { rate: 75, sizeM: 0.42, lifeS: 1.7, kickMps: 1.2, riseMps: 1.5, emitters: 'rear' },
+  mud: { rate: 110, sizeM: 0.2, lifeS: 0.8, kickMps: 2.6, riseMps: 0.9, emitters: 'all' },
 };
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -112,6 +114,12 @@ export function computeSpray(input = {}) {
     // builds with pace and with how deep-loose the stretch sits.
     kind = 'dust';
     strength = clamp(finiteOr(input.gravel, 0), 0, 1)
+      * (0.3 + 0.7 * smoothstep(3, 18, speed));
+  } else if (finiteOr(input.mud, 0) > 0.05) {
+    // Tractors dragged wet earth down this lane: every tyre in the
+    // slick throws brown earth, building with pace and thickness.
+    kind = 'mud';
+    strength = clamp(finiteOr(input.mud, 0), 0, 1)
       * (0.3 + 0.7 * smoothstep(3, 18, speed));
   } else if (finiteOr(input.drift, 0) > 0.05) {
     // Sinking through a banked pile: snow drifts throw powder, leaf

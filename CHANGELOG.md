@@ -2,6 +2,30 @@
 
 ## Latest Changes
 
+- **Farm-gate mud**: seeded slicks of wet earth now smear down one
+  lane wherever tractors turn out of field gates — a broad brown
+  drag with the tractor's two darker wheel ruts through it, every
+  few hundred metres in the wet seasons (spring and autumn wettest,
+  rain churning more up, falling snow locking the gates, pale
+  mineral slurry offworld) — so a long drive gains dirty earth to
+  read and aim around instead of only clean tarmac. Rolling through
+  one sheds up to 42% of grip and drags like soft ground, hardest
+  at pace on wet mud, throws brown earth off every tyre, and coats
+  the windscreen with grime that only the washer clears, while the
+  HUD names the next slick ahead (`MUD AHEAD · IN 210m`) and the
+  pace plus metres of earth still to cross while in it (`MUD ·
+  AIM 36 km/h · OUT 14m`). Full Autodrive, Autosteer and cruise hold
+  that pace on their own and step their lane clear of a slick that
+  can be stepped around, bracing through one that sprawls too wide.
+  Slicks never lie in a tunnel bore, on a bridge deck, through a
+  village or across the rails. The pure suitability, layout, bite
+  and avoidance logic lives in `src/world/mud.js` (`mudSuitability`,
+  `mudLayout`, `computeMud`, `nextMud`, `mudAvoidance`,
+  `mudRecommendedMps`) with unit tests, rendered as rough earth
+  decals with wheel ruts in `src/world/roadMesh.js`, thrown up as
+  mud spray by `src/vehicle/spray.js` (which now also actually
+  receives the gravel, ford and drift strengths the spray view used
+  to drop), and fed each step in `src/main.js`.
 - **Sheep crossings**: seeded flocks now own whole stretches of verge
   every couple of kilometres — a file of woolly sheep (pale violet
   flockbeasts offworld) gathered on one verge behind a red `SHEEP

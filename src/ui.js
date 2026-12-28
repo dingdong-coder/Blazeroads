@@ -142,6 +142,7 @@ export function createUI(callbacks) {
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
   const sheepBadge = byId('sheep-badge');
+  const mudBadge = byId('mud-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
@@ -193,6 +194,7 @@ export function createUI(callbacks) {
     setDrift,
     setCattleGrid,
     setSheep,
+    setMud,
     setCyclist,
     setEmergency,
     setBus,
@@ -947,6 +949,25 @@ export function createUI(callbacks) {
       lastSheepText = t;
     }
     sheepBadge.hidden = false;
+  }
+
+  // Farm-gate mud indicator: main shows it while the car is in a slick
+  // with the pace to aim for, and names the next slick ahead otherwise
+  // (mud.js). Guarded writes, like setSheep.
+  let lastMudText = null;
+  function setMud(text) {
+    if (!mudBadge) return;
+    if (text == null || text === '') {
+      if (!mudBadge.hidden) mudBadge.hidden = true;
+      lastMudText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastMudText) {
+      mudBadge.textContent = t;
+      lastMudText = t;
+    }
+    mudBadge.hidden = false;
   }
 
   // Cyclist indicator: main names the next rider ahead with its pace

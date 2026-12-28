@@ -174,6 +174,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   drive: cross one and it sheds grip and drags (aquaplaning that bites
   harder with speed), splashes off the tyres, and shows a
   `PUDDLE · AQUAPLANING` chip, so wet roads have geography to aim for.
+- **Farm-gate mud** — seeded slicks of wet earth are dragged down
+  one lane where tractors turn out of field gates (wet seasons
+  worst, rain churning more up, snow locking the gates): sink in
+  for vague steering, soft-ground drag, brown spray off the tyres
+  and grime on the glass, while the HUD names the next slick and
+  the pace to aim for and the assists hold that pace and step
+  clear when they can. Pure logic (`mudSuitability`, `mudLayout`,
+  `computeMud`, `mudAvoidance`) in `src/world/mud.js` with unit tests.
 - **Sheep crossings** — seeded flocks gather on one verge behind a
   red `SHEEP CROSSING` board every couple of kilometres and, as you
   draw up, amble across the tarmac in a loose file (pale violet

@@ -24,6 +24,7 @@ import { computeWindGust } from './vehicle/windGust.js';
 import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.js';
 import { computePothole, potholeAvoidance, createPotholeTracker } from './world/potholes.js';
 import { computeBlackIce, blackIceSuitability as computeBlackIceSuitability, nextBlackIce, blackIceAvoidance } from './world/blackIce.js';
+import { computeMud, mudSuitability as computeMudSuitability, nextMud, mudAvoidance, mudLabel, MUD_ASSIST_M } from './world/mud.js';
 import { computeGravel, gravelSuitability as computeGravelSuitability } from './world/gravel.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
@@ -363,6 +364,13 @@ let lastPuddle = null;
 let lastBlackIce = null;
 let lastBlackIceAhead = null;
 let lastBlackIceAvoidance = null;
+// Farm-gate mud (mud.js): the slick under the car, if any — sheds grip
+// and drags like wet earth, throws brown spray and coats the glass;
+// the ahead picture warns the HUD, the assists hold the slick's pace,
+// and the steering assists step their lane clear when one can be.
+let lastMud = null;
+let lastMudAhead = null;
+let lastMudAvoidance = null;
 // Loose gravel stretches (gravel.js): the seeded unpaved stretch at/
 // near the car — its grip cut and rolling drag fold into the dynamics
 // surface while on it, its recommended pace caps the assists, and the
@@ -659,6 +667,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastBlackIce = null; // …nor keep sliding on the old glaze
   lastBlackIceAhead = null;
   lastBlackIceAvoidance = null;
+  lastMud = null; // …nor keep slipping on the old slick
+  lastMudAhead = null;
+  lastMudAvoidance = null;
   lastPothole = null; // …nor keep rattling over the old crater
   lastPotholeHit = null;
   lastPotholeAvoidance = null;
@@ -1301,6 +1312,41 @@ function simStep(dt) {
         ? lastCattleGridAhead.recommendedMps : null);
     if (gridPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, gridPace);
   }
+  // Farm-gate mud: the slick at the car (mud.js) — every assist holds
+  // the slick's pace approaching or in it, and the steering assists
+  // step their lane clear of a slick that can be stepped around; the
+  // grip cut/drag and the glass grime fold in below.
+  const mudSuitabilityNow = computeMudSuitability({
+    season: settings.season, weather: settings.weather,
+    location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  lastMud = road && mudSuitabilityNow > 0 ? computeMud({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+    speed: vehicle.speed, seed: road.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: mudSuitabilityNow,
+  }) : null;
+  lastMudAhead = !lastMud && mudSuitabilityNow > 0 && road ? nextMud({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+    seed: road.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: mudSuitabilityNow,
+  }) : null;
+  if (assistMode !== 'off') {
+    const mudPace = lastMud?.recommendedMps
+      ?? (lastMudAhead && lastMudAhead.distanceM <= MUD_ASSIST_M
+        ? lastMudAhead.recommendedMps : null);
+    if (mudPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, mudPace);
+  }
+  lastMudAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? mudAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+      suitability: mudSuitabilityNow,
+    })
+    : null;
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1355,6 +1401,8 @@ function simStep(dt) {
       : lastBlackIceAvoidance ? { laneOffset: lastBlackIceAvoidance.laneOffsetM }
       // …and failing that, around a narrow wind-blown drift.
       : lastDriftAvoidance ? { laneOffset: lastDriftAvoidance.laneOffsetM }
+      // …and failing that, off a slick of farm-gate mud.
+      : lastMudAvoidance ? { laneOffset: lastMudAvoidance.laneOffsetM }
       // …and failing that, clear of a scree face shedding stones.
       : (assistMode === 'autodrive' || assistMode === 'autosteer')
         && lastRockfall?.laneActive && lastRockfall.laneOffsetM != null
@@ -1504,6 +1552,7 @@ function simStep(dt) {
       g.onRoad ? 0 : 0.7,
       g.onRoad && lastGravel?.inside ? lastGravel.strength : 0,
       g.onRoad && lastDrift ? lastDrift.strength : 0,
+      g.onRoad && lastMud ? lastMud.strength : 0,
       g.onRoad && lastFord?.inside ? lastFord.strength * 0.8 : 0,
       inWater ? 0.8 : 0,
       envSurface.precipitation === 'rain' ? (draftStrength || 0) * 0.7 : 0,
@@ -1528,6 +1577,7 @@ function simStep(dt) {
       * (g.onRoad && lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
       * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1)
       * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1)
+      * (g.onRoad && lastMud ? 1 - lastMud.gripCut : 1)
       * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
@@ -1535,6 +1585,7 @@ function simStep(dt) {
       + (g.onRoad && lastGravel?.inside ? lastGravel.dragAdd : 0)
       + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0)
       + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0)
+      + (g.onRoad && lastMud ? lastMud.dragAdd : 0)
       + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
@@ -1590,6 +1641,7 @@ function simStep(dt) {
   vehicle._ford = g2.onRoad && lastFord?.inside ? lastFord.strength : 0;
   vehicle._drift = g2.onRoad && lastDrift ? lastDrift.strength : 0;
   vehicle._driftKind = lastDriftKind;
+  vehicle._mud = g2.onRoad && lastMud ? lastMud.strength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
@@ -2078,6 +2130,7 @@ function frame() {
     ford: vehicle._ford || 0,
     drift: vehicle._drift || 0,
     driftKind: vehicle._driftKind || 'snow',
+    mud: vehicle._mud || 0,
     precipitation: environment.getSurface?.().precipitation || 'none',
     season: settings.season,
     handbrake: Boolean(input.getState().handbrake),
@@ -2139,6 +2192,7 @@ function frame() {
         : vehicle._puddleKind === 'slush' ? 'snow'
         : (vehicle._ford || 0) > 0.05 ? 'wet'
         : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
+        : (vehicle._mud || 0) > 0.05 ? 'offroad'
         : (vehicle._cattleRattle || 0) > 0.05 ? 'offroad'
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
@@ -2191,6 +2245,13 @@ function frame() {
   // (guarded inside roadMesh).
   roadMesh?.setGravelSuitability?.(computeGravelSuitability({
     season: settings.season, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  }));
+  // Farm-gate mud likewise follows the fields: wet seasons churn it
+  // up, falling snow locks the gates (guarded inside roadMesh).
+  roadMesh?.setMudSuitability?.(computeMudSuitability({
+    season: settings.season, weather: settings.weather,
+    location: settings.location,
     precipitation: environment.getSurface?.().precipitation,
   }));
   // Ford water likewise follows the streams: rain-swollen, a winter
@@ -2249,6 +2310,19 @@ function frame() {
     if (lastBlackIce) return 'BLACK ICE';
     if (lastBlackIceAhead) return `BLACK ICE AHEAD · IN ${Math.round(lastBlackIceAhead.distanceM)}m`;
     return null;
+  })() : null);
+  // Mud chip: the slick ahead with its distance while approaching,
+  // then the pace to aim for and the metres of earth still to cross
+  // while in it (mud.js) — slurry offworld.
+  ui.setMud?.(started && !paused && (lastMud || lastMudAhead) ? (() => {
+    const label = mudLabel(settings.location);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastMud) {
+      const aim = Math.round((lastMud.recommendedMps || 0) * 3.6 * conv);
+      return `${label} · AIM ${aim} ${unit} · OUT ${Math.round(lastMud.exitDistanceM)}m`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastMudAhead.distanceM)}m`;
   })() : null);
   // Gravel chip: the loose stretch ahead with its distance while
   // approaching, then the pace to aim for and the metres of stone
@@ -2643,6 +2717,7 @@ function frame() {
         puddle: lastPuddle, puddleKind: vehicle._puddleKind || null,
         blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
         blackIceAvoidance: lastBlackIceAvoidance,
+        mud: lastMud, mudAhead: lastMudAhead, mudAvoidance: lastMudAvoidance,
         gravel: lastGravel,
         ford: lastFord,
         drift: lastDrift, driftAhead: lastDriftAhead, driftKind: lastDriftKind,

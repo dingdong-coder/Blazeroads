@@ -73,6 +73,15 @@ test('spray: wheelspin, slides and handbrake smoke on dry tarmac', () => {
   assert.equal(gentle, null, 'a hint of slip while driving normally stays clean');
 });
 
+test('spray: a farm-gate mud slick throws brown earth off every tyre', () => {
+  const inMud = computeSpray(cruise({ speed: 12, mud: 0.9 }));
+  assert.equal(inMud.kind, 'mud', 'on wet earth the plume is mud, not dust or smoke');
+  assert.equal(inMud.emitters, 'all', '…off every tyre in the slick');
+  assert.ok(inMud.strength > 0.3, '…builds with pace through the slick');
+  assert.equal(computeSpray(cruise({ speed: 12, mud: 0.02 })), null,
+    '…but a trace smear at the edge throws nothing yet');
+});
+
 test('spray: reversing throws the same plume, and constants are sane', () => {
   const fwd = computeSpray(cruise({ onRoad: false, speed: 15 }));
   const rev = computeSpray(cruise({ onRoad: false, speed: -15 }));

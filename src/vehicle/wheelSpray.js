@@ -19,6 +19,7 @@ const LOOK = {
   spray: { color: 0xb4c6d4, alpha: 0.55, gravity: -2.8, drag: 1.1, grow: 0.7 },
   snow: { color: 0xffffff, alpha: 0.85, gravity: -1.1, drag: 1.2, grow: 0.6 },
   smoke: { color: 0x9aa0a4, alpha: 0.45, gravity: 0.5, drag: 1.8, grow: 2.6 },
+  mud: { color: 0x6e5638, alpha: 0.75, gravity: -4.2, drag: 1.2, grow: 0.4 },
 };
 
 const VERT = /* glsl */ `
@@ -147,6 +148,8 @@ export function createWheelSpray(scene) {
             wheels: vehicle.wheels,
             onRoad: ctx.onRoad, inWater: ctx.inWater,
             precipitation: ctx.precipitation, season: ctx.season,
+            ford: ctx.ford, gravel: ctx.gravel, drift: ctx.drift,
+            driftKind: ctx.driftKind, mud: ctx.mud,
           })
         : null;
 

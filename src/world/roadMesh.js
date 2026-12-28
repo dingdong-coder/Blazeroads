@@ -10,6 +10,7 @@ import { potholeLayout } from './potholes.js';
 import { blackIceLayout } from './blackIce.js';
 import { gravelLayout } from './gravel.js';
 import { fordLayout } from './fords.js';
+import { mudLayout } from './mud.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -401,6 +402,83 @@ export function createRoadMesh(road) {
     iceMesh.instanceMatrix.needsUpdate = true;
   }
 
+  // Farm-gate mud (mud.js): brown smears dragged down one lane where
+  // tractors turn out of field gates — a broad rough ellipse plus the
+  // two darker wheel ruts through it. Same layout/seed as the physics
+  // (mudLayout), so the slick the tyres slip on is the slick in the
+  // picture; suitability follows the wetness of the fields.
+  const MUD_CAP = 20;
+  const mudMesh = new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshStandardMaterial({
+    color: 0x5d4830, roughness: 0.85, metalness: 0.0,
+    transparent: true, opacity: 0.88, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  }), MUD_CAP);
+  mudMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mudMesh.frustumCulled = false;
+  mudMesh.renderOrder = 2;
+  mudMesh.count = 0;
+  mudMesh.name = 'farm-gate-mud';
+  group.add(mudMesh);
+  const rutMesh = new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshStandardMaterial({
+    color: 0x3d2f1e, roughness: 0.95, metalness: 0.0,
+    transparent: true, opacity: 0.8, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }), MUD_CAP * 2);
+  rutMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  rutMesh.frustumCulled = false;
+  rutMesh.renderOrder = 2;
+  rutMesh.count = 0;
+  rutMesh.name = 'farm-gate-mud-ruts';
+  group.add(rutMesh);
+  let mudSuitabilityLevel = 0;
+  function setMudSuitability(suitability) {
+    const k = Number.isFinite(suitability) ? Math.max(0, Math.min(1, suitability)) : 0;
+    if (k === mudSuitabilityLevel) return;
+    mudSuitabilityLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new smears
+  }
+
+  function layoutMud(s0, s1) {
+    let count = 0;
+    let rutCount = 0;
+    if (mudSuitabilityLevel > 0) {
+      const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+      for (const p of mudLayout(s0, s1, (s) => currentRoad.widthAt(s), seed, mudSuitabilityLevel)) {
+        if (count >= MUD_CAP) break;
+        const smp = currentRoad.sampleAt(p.sMid);
+        _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+        _studQ.setFromEuler(_studE);
+        _studP.set(
+          smp.x + smp.rightX * p.lat,
+          smp.y + 0.1,
+          smp.z + smp.rightZ * p.lat,
+        );
+        _studS.set(Math.max(0.3, p.latHalfM), 1, Math.max(1, p.lengthM / 2));
+        _studM.compose(_studP, _studQ, _studS);
+        _studS.set(1, 1, 1);
+        mudMesh.setMatrixAt(count++, _studM);
+        // The tractor's two wheel lines, darker and narrower.
+        for (const off of [-0.75, 0.75]) {
+          if (rutCount >= MUD_CAP * 2) break;
+          const lat = p.lat + off;
+          _studP.set(
+            smp.x + smp.rightX * lat,
+            smp.y + 0.12,
+            smp.z + smp.rightZ * lat,
+          );
+          _studS.set(0.28, 1, Math.max(1, p.lengthM / 2));
+          _studM.compose(_studP, _studQ, _studS);
+          _studS.set(1, 1, 1);
+          rutMesh.setMatrixAt(rutCount++, _studM);
+        }
+      }
+    }
+    mudMesh.count = count;
+    mudMesh.instanceMatrix.needsUpdate = true;
+    rutMesh.count = rutCount;
+    rutMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Loose gravel stretches (gravel.js): where the seal gives out the
   // road loses its asphalt markings and runs as packed stone across
   // the full width. One ribbon mesh, its geometry rebuilt with the
@@ -657,6 +735,7 @@ export function createRoadMesh(road) {
     layoutStuds(s0, s1);
     layoutPuddles(s0, s1);
     layoutBlackIce(s0, s1);
+    layoutMud(s0, s1);
     layoutPotholes(s0, s1);
     layoutGravel(s0, s1);
     layoutFords(s0, s1);
@@ -667,6 +746,7 @@ export function createRoadMesh(road) {
     setReflectorGlow,
     setPuddleKind,
     setBlackIceSuitability,
+    setMudSuitability,
     setGravelSuitability,
     setFordSuitability,
     update(focusS) {
@@ -699,6 +779,10 @@ export function createRoadMesh(road) {
       }
       iceMesh.material.dispose();
       group.remove(iceMesh);
+      mudMesh.material.dispose();
+      group.remove(mudMesh);
+      rutMesh.material.dispose();
+      group.remove(rutMesh);
       gravelMesh.geometry.dispose();
       gravelMat.map?.dispose();
       gravelMat.dispose();
