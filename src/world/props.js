@@ -22,6 +22,7 @@ import { fordLayout } from './fords.js';
 import { driftLayout } from './drifts.js';
 import { cattleGridLayout } from './cattleGrids.js';
 import { sheepCrossingLayout } from './sheepCrossings.js';
+import { hitchhikerLayout } from './hitchhikers.js';
 import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -272,6 +273,17 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return sheepCrossingLayout(s - pad, s + pad, sd)
       .some((c) => s >= c.sCross - pad && s <= c.sCross + pad);
+  }
+
+  // Hitchhikers (hitchhikers.js): the traveller owns that stretch of
+  // verge — thumb out where your lane's shoulder runs — so random
+  // corridor trees, rocks, fences and houses keep clear rather than
+  // rooting through (or building on) the waiting figure.
+  function inHitchhiker(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return hitchhikerLayout(s - pad, s + pad, sd)
+      .some((r) => s >= r.s - pad && s <= r.s + pad);
   }
 
   // Bus stops (buses.js): the shelter and its sign own the verge there,
@@ -561,6 +573,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing roots in the drift
       if (near.dist < near.width + 16 && inCattleGrid(near.s, 4)) continue; // nothing roots on the grid
       if (near.dist < near.width + 16 && inSheepCrossing(near.s, 4)) continue; // nothing roots in the flock's verge
+      if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing roots through the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing roots in the shelter
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
@@ -584,6 +597,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inDrift(near.s, 4)) continue; // nothing sits in the drift
       if (near.dist < near.width + 16 && inCattleGrid(near.s, 4)) continue; // nothing sits on the grid
       if (near.dist < near.width + 16 && inSheepCrossing(near.s, 4)) continue; // nothing sits in the flock's verge
+      if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing sits on the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing sits in the shelter
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
@@ -791,7 +805,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inBusStop(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / shelter replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / traveller / shelter replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -895,6 +909,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inDrift(centreS, 12)) continue; // nobody builds in the drift
       if (inCattleGrid(centreS, 12)) continue; // nobody builds on the grid
       if (inSheepCrossing(centreS, 12)) continue; // nobody builds through the crossing
+      if (inHitchhiker(centreS, 12)) continue; // nobody builds on the waiting traveller's verge
       if (inBusStop(centreS, 12)) continue; // nobody builds through the shelter
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;

@@ -2,6 +2,31 @@
 
 ## Latest Changes
 
+- **Hitchhikers**: a seeded traveller now waits on the right-hand
+  verge every couple of kilometres — pack on their back, thumb out
+  (a glowing wrist-band offworld) — bound for the next village,
+  viewpoint or landmark down the road, so a long drive gains a
+  passenger and a destination beyond the next bend instead of only
+  places to drive through. The HUD names them ahead (`HITCHHIKER
+  AHEAD · MARA → ELDERWICK · IN 210m`), calls the pull-over stop
+  beside the thumb, and then carries the ride on screen (`PASSENGER
+  ABOARD · MARA → ELDERWICK · 1.8 km`, settling to `STOP TO DROP
+  OFF` near the end): ease to a stop beside them in your own lane
+  and they climb in, and a stop at their named place lets them out
+  with a wave and a chime, while a traveller driven straight past
+  simply watches you go. Every assist eases to a crawl on approach
+  and settles to a stop beside the thumb and again at the
+  destination on its own, a motorbike carries nobody so no thumb
+  ever waits for one, and travellers never wait in a tunnel bore, on
+  a bridge deck, through a village, across the rails or on a
+  viewpoint pad. The pure layout, destination choice and ride
+  choreography lives in `src/world/hitchhikers.js`
+  (`hitchhikerLayout`, `createHitchhikerTracker`, `riderName`,
+  `destinationName`) with unit tests, rendered as pooled
+  thumb-out figures and a destination board in
+  `src/world/hitchhikerView.js`, kept clear of stray random trees,
+  rocks, fences and houses by `src/world/props.js`, and fed each
+  step in `src/main.js`.
 - **Farm-gate mud**: seeded slicks of wet earth now smear down one
   lane wherever tractors turn out of field gates — a broad brown
   drag with the tractor's two darker wheel ruts through it, every

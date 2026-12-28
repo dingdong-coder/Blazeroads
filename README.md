@@ -37,6 +37,14 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Hitchhikers** — a seeded traveller waits on the right verge every
+  couple of kilometres, bound for the next village, viewpoint or
+  landmark: stop beside the thumb in your own lane to pick them up,
+  carry them the named kilometres (the HUD tracks the ride), and stop
+  at their place to let them out. Every assist makes both stops on its
+  own; a motorbike carries nobody. Pure logic (`hitchhikerLayout`,
+  `createHitchhikerTracker`) in `src/world/hitchhikers.js` with unit
+  tests.
 - **Endless seeded world** — road, terrain, fences, trees, rocks, houses and
   traffic all generate ahead of you from one seed. The seed code (e.g.
   `H2-0d83261b`) and settings live in the URL hash, so a link reproduces a drive.

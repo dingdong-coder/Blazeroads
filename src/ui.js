@@ -143,6 +143,7 @@ export function createUI(callbacks) {
   const cattleGridBadge = byId('cattlegrid-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
+  const hitchhikerBadge = byId('hitchhiker-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
@@ -195,6 +196,7 @@ export function createUI(callbacks) {
     setCattleGrid,
     setSheep,
     setMud,
+    setHitchhiker,
     setCyclist,
     setEmergency,
     setBus,
@@ -968,6 +970,26 @@ export function createUI(callbacks) {
       lastMudText = t;
     }
     mudBadge.hidden = false;
+  }
+
+  // Hitchhiker indicator: main names the traveller ahead and their
+  // destination, calls the pull-over stop beside the thumb, then
+  // carries the passenger and the remaining ride on screen
+  // (hitchhikers.js). Guarded writes, like setMud.
+  let lastHitchhikerText = null;
+  function setHitchhiker(text) {
+    if (!hitchhikerBadge) return;
+    if (text == null || text === '') {
+      if (!hitchhikerBadge.hidden) hitchhikerBadge.hidden = true;
+      lastHitchhikerText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastHitchhikerText) {
+      hitchhikerBadge.textContent = t;
+      lastHitchhikerText = t;
+    }
+    hitchhikerBadge.hidden = false;
   }
 
   // Cyclist indicator: main names the next rider ahead with its pace

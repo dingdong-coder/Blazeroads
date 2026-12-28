@@ -59,6 +59,8 @@ import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTr
 import { createCattleGrids } from './world/cattleGridView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
 import { createSheepCrossings } from './world/sheepView.js';
+import { createHitchhikerTracker, hitchhikerLayout, hitchhikerLabel, riderName, destinationName } from './world/hitchhikers.js';
+import { createHitchhikers } from './world/hitchhikerView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createWetBrakeTracker, wetBrakeAssistCap } from './vehicle/wetBrakes.js';
@@ -285,6 +287,11 @@ const cattleGridView = createCattleGrids(scene);
 // boards stand on the approach verge, persisted across world rebuilds
 // like the other views; posed per frame from the tracker snapshot.
 const sheepView = createSheepCrossings(scene);
+// Hitchhiker view (hitchhikerView.js over the pure hitchhikers.js
+// layout): the traveller waiting on the right verge, thumb out, plus
+// the board naming the current passenger's destination, persisted
+// across world rebuilds like the other views; posed per frame.
+const hitchhikerView = createHitchhikers(scene);
 function swapVehicle() {
   const wasBeam = beamRequested;
   scene.remove(car.group);
@@ -326,6 +333,7 @@ function buildWorld() {
   scene.add(traffic.group);
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   sheepTracker.reset(); // …and re-gathers its flocks on their verges (stale files never follow a new seed)
+  hitchhikerTracker.reset(); hitchChipTimer = 0; hitchChipText = null; // …and no passenger from the old road rides the new seed
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
   viewpointTracker.reset(road.seed); // …and re-plants its scenic pull-outs (road.seed: the same seed the view lays out from)
@@ -427,6 +435,16 @@ let lastCattleGridCrossing = null;
 const sheepTracker = createSheepTracker();
 let lastSheep = null;
 let lastSheepEvent = null;
+// Hitchhikers (hitchhikers.js): the seeded traveller on the right
+// verge — waiting, then aboard until the destination stop. The
+// tracker snapshot drives the pooled figure view, the HUD chip, a
+// chime on boarding/alighting, and the assists' crawl-and-settle
+// pace beside the thumb and at the destination. Bikes carry nobody.
+const hitchhikerTracker = createHitchhikerTracker();
+let lastHitch = null;
+let lastHitchEvent = null;
+let hitchChipTimer = 0;
+let hitchChipText = null;
 // Brake fade (brakeFade.js): the discs' heat tally — hard braking at
 // pace pours heat in, airflow at speed cools it back out, and past
 // the warm band the pedal the driver/assist asks for is scaled down
@@ -1206,6 +1224,36 @@ function simStep(dt) {
   if (assistMode !== 'off' && lastSheep?.mustWait && lastSheep.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastSheep.stopSpeedMps);
   }
+  // Hitchhikers: the seeded traveller on the right verge waits for a
+  // stopped car in its own lane (hitchhikers.js); every assist eases
+  // to the crawl pace on approach and settles to a stop beside the
+  // thumb — and again at the destination while a passenger is aboard
+  // — on its own. A motorbike carries nobody, so no thumb waits for
+  // one; boarding and alighting chime once with a named chip.
+  lastHitch = hitchhikerTracker.update({
+    s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed, dt,
+    halfWidthM: road ? road.widthAt(carS) : null,
+    speedMps: vehicle.speed, allowPickup: settings.vehicle !== 'bike',
+  });
+  if (lastHitch?.event) {
+    lastHitchEvent = lastHitch.event;
+    const who = riderName(lastHitch.event.rider, settings.location);
+    const dest = destinationName(lastHitch.event.rider, settings.location);
+    if (lastHitch.event.kind === 'picked-up') {
+      audio.chime?.(false);
+      hitchChipText = `${who.toUpperCase()} ABOARD · → ${dest.toUpperCase()}`;
+    } else {
+      audio.chime?.(true);
+      hitchChipText = `${who.toUpperCase()} ARRIVED · ${dest.toUpperCase()}`;
+    }
+    hitchChipTimer = 3.5;
+  }
+  if (assistMode !== 'off' && lastHitch?.assistActive && lastHitch.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastHitch.recommendedMps);
+  }
+  if (assistMode !== 'off' && lastHitch?.mustWait && lastHitch.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastHitch.stopSpeedMps);
+  }
   // Loose gravel stretches: every assist holds the stretch's own pace
   // while approaching or on the loose stone (gravel.js); the manual
   // driver gets the HUD warning and the vaguer steering instead.
@@ -1893,6 +1941,17 @@ function frame() {
     crossings: road ? sheepCrossingLayout(carS - 140, carS + 1100, road.seed ?? seed) : [],
   });
 
+  // Hitchhikers: the waiting traveller poses on the right verge from
+  // the layout window (hitchhikerView.js over hitchhikers.js), thumb
+  // out; while a passenger is aboard their destination board stands
+  // at the stop point.
+  hitchhikerView.update({
+    road, terrain, time: performance.now() / 1000, location: settings.location,
+    carS, riders: road ? hitchhikerLayout(carS - 140, carS + 1100, road.seed ?? seed) : [],
+    aboardRider: lastHitch?.aboard ? lastHitch.rider : null,
+  });
+  if (hitchChipTimer > 0) hitchChipTimer -= dt;
+
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
   // speed. Runs once per frame on the fresh traffic snapshot; the
@@ -2403,6 +2462,31 @@ function frame() {
     }
     return null;
   })() : null);
+  // Hitchhiker chip: the traveller ahead with their destination while
+  // approaching, the pull-over-to-stop call beside the thumb, then the
+  // passenger aboard with the kilometres still to ride, settling to
+  // the drop-off stop near the destination (hitchhikers.js); a fresh
+  // boarding/alighting chip outranks it briefly.
+  ui.setHitchhiker?.(started && !paused && (hitchChipTimer > 0 || lastHitch?.rider) ? (() => {
+    if (hitchChipTimer > 0 && hitchChipText) return hitchChipText;
+    if (!lastHitch?.rider) return null;
+    const rider = lastHitch.rider;
+    const who = riderName(rider, settings.location).toUpperCase();
+    const dest = destinationName(rider, settings.location).toUpperCase();
+    const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(0, Math.round(m))}m`);
+    if (lastHitch.aboard) {
+      if (lastHitch.destinationDistanceM <= 170 && lastHitch.destinationDistanceM > -130) {
+        return `${who} · ${dest} · STOP TO DROP OFF`;
+      }
+      return `PASSENGER ABOARD · ${who} → ${dest} · ${fmtDist(lastHitch.destinationDistanceM)}`;
+    }
+    const label = hitchhikerLabel(settings.location).toUpperCase();
+    if (lastHitch.phase === 'beside') return `${label} · ${who} · PULL OVER AND STOP`;
+    if (lastHitch.distanceM > 0 && lastHitch.distanceM <= 420) {
+      return `${label} AHEAD · ${who} → ${dest} · IN ${Math.round(lastHitch.distanceM)}m`;
+    }
+    return null;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Cyclist chip: the next rider ahead on the verge with their pace,
   // so the slowest leader on the road is read in time to give room
@@ -2763,6 +2847,8 @@ function frame() {
         sheep: lastSheep,
         sheepEvent: lastSheepEvent,
         sheepCrossingsCompleted: sheepTracker.crossingsCompleted,
+        hitchhiker: lastHitch, hitchhikerEvent: lastHitchEvent,
+        hitchhikerRidesCompleted: hitchhikerTracker.ridesCompleted,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,
