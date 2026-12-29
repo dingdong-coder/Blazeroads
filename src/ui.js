@@ -122,6 +122,7 @@ export function createUI(callbacks) {
   const speedBadge = byId('speed-badge');
   const roadworksBadge = byId('roadworks-badge');
   const fogBadge = byId('fog-badge');
+  const hailBadge = byId('hail-badge');
   const viewpointBadge = byId('viewpoint-badge');
   const railBadge = byId('rail-badge');
   const tunnelBadge = byId('tunnel-badge');
@@ -220,6 +221,7 @@ export function createUI(callbacks) {
     setSpeedZone,
     setRoadworks,
     setFog,
+    setHail,
     setViewpoint,
     setRailCrossing,
     setTunnel,
@@ -1505,6 +1507,25 @@ export function createUI(callbacks) {
       lastFogText = t;
     }
     fogBadge.hidden = false;
+  }
+
+  // Hailstorm warning: main shows the cell ahead with its distance,
+  // then the stone size and pace to aim for while inside it
+  // (hailstorms.js). Guarded writes, like setFog.
+  let lastHailText = null;
+  function setHail(text) {
+    if (!hailBadge) return;
+    if (text == null || text === '') {
+      if (!hailBadge.hidden) hailBadge.hidden = true;
+      lastHailText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastHailText) {
+      hailBadge.textContent = t;
+      lastHailText = t;
+    }
+    hailBadge.hidden = false;
   }
 
   // Scenic viewpoint notice: main shows the named pull-out ahead with

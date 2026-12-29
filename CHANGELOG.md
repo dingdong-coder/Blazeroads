@@ -2,6 +2,29 @@
 
 ## Latest Changes
 
+- **Localized hailstorms**: seeded convective cells now park
+  themselves on stretches of road instead of rain falling as one
+  blanket over the whole scene — an amber `HAIL` advance board
+  warns you, then stones rattle off the bodywork (a light rapid
+  shake through the shell) and bounce white off tarmac strewn with
+  settled ice, so a long drive gains weather with edges to ease
+  off for and push through instead of only bends to get through.
+  Rolling on the stones sheds up to 30% of grip and scrubs a little
+  speed, the ice splashes grime onto the windscreen, the rain bed
+  swells into the stones' patter while you are inside the cell,
+  and the HUD names the next cell ahead (`HAIL AHEAD · IN 210m`)
+  and the stone size, pace and metres of storm still to cross
+  while in it (`HAIL · 18mm · AIM 41 km/h · OUT 96m`). Full
+  Autodrive, Autosteer and cruise hold that pace on their own,
+  cloudy spring and autumn afternoons storm hardest, a clear day
+  grows no cells at all, and cells never lie inside a tunnel bore
+  where the sky cannot reach the road. The pure suitability,
+  layout, envelope and pace logic lives in
+  `src/world/hailstorms.js` (`hailSuitability`, `hailLayout`,
+  `computeHail`, `hailRecommendedMps`, `hailLabel`) with unit
+  tests, rendered as settled stones, advance boards and a
+  falling-stone cloud in `src/world/hailView.js`, and fed each
+  step in `src/main.js`.
 - **Diesel spills**: seeded rainbow sheens of leaked fuel now lie down
   one wheel track every few hundred metres — a short, dark, violet-and-
   teal film in the wet seasons (pale coolant offworld), worst after

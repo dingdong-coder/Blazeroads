@@ -810,6 +810,17 @@ kbd {
   display: none;
 }
 
+.hail-badge {
+  background: rgba(224, 242, 254, 0.16);
+  border-color: rgba(186, 230, 253, 0.6);
+  color: #e0f2fe;
+  font-weight: 700;
+}
+
+.hail-badge[hidden] {
+  display: none;
+}
+
 .viewpoint-badge {
   background: rgba(45, 212, 191, 0.16);
   border-color: rgba(45, 212, 191, 0.55);

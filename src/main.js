@@ -38,6 +38,8 @@ import { computeRoadwork, roadworkLayout } from './world/roadworks.js';
 import { createRoadworks } from './world/roadworkView.js';
 import { computeFogBank, fogBankLayout } from './world/fogBanks.js';
 import { createFogBanks } from './world/fogBankView.js';
+import { computeHail, hailLayout, hailLabel } from './world/hailstorms.js';
+import { createHailstorms } from './world/hailView.js';
 import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
 import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
@@ -245,6 +247,10 @@ const roadworkView = createRoadworks(scene);
 // window, persisted across world rebuilds like the other views. The
 // scene fog density it thickens lives in frame() (fog banks below).
 const fogBankView = createFogBanks(scene);
+// Hailstorm view (hailView.js over the pure hailstorms.js layout):
+// settled stones + advance boards for cells in the streamed window,
+// and a falling-stone cloud around the car while inside a cell.
+const hailView = createHailstorms(scene);
 // Scenic viewpoint view (viewpointView.js over the pure viewpoints.js
 // layout): gravel pull-outs with a named sign, bench, picnic table
 // and telescope, persisted across world rebuilds like the other views.
@@ -558,6 +564,12 @@ let lastRoadwork = null;
 // the applied density so entering/leaving the murk never snaps.
 let lastFogBank = null;
 let localFogDensity = null;
+// Localized hailstorms (hailstorms.js): the seeded convective cell
+// at/near the car — its grip cut and drag fold into the dynamics
+// surface while on the stones, its recommended pace caps the
+// assists, and the HUD names the cell ahead and the stone size
+// while inside it.
+let lastHail = null;
 // Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
 // car — approach distance, pulled-in state and the stop-to-arrive
 // event that chimes once per pad. The tracker is rebuilt with the
@@ -743,6 +755,7 @@ function resetCarToRoad(s, keepSpeed) {
   lastSpeedZoneEvent = null;
   lastRoadwork = null; // …nor keep slowing and steering for the old roadworks
   lastFogBank = null; // …nor keep driving through the old bank's murk
+  lastHail = null; // …nor keep rattling over the old storm's stones
   lastGravel = null; // …nor report the loose stone left behind on reset
   lastRockfall = null; // …nor keep easing off for a hillside left behind
   lastRockfallEvent = null;
@@ -1180,6 +1193,20 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastFogBank.assistActive && lastFogBank.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastFogBank.recommendedMps);
+  }
+  // Localized hailstorms: an assist easing toward/through a cell
+  // holds the pace the cell's stones ask for (hailstorms.js); the
+  // manual driver gets the HUD warning, the rattling stones and the
+  // grip cut while on them. Cells never lie in a bore (the layout
+  // rejects them whole), so no tunnel shelter needs asking after.
+  lastHail = computeHail({
+    s: carS, seed: road?.seed ?? seed,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  if (assistMode !== 'off' && lastHail.assistActive && lastHail.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastHail.recommendedMps);
   }
   // Railway level crossings: while the barriers are down ahead, every
   // assist eases to the stop line and waits (railCrossings.js gives
@@ -1693,6 +1720,7 @@ function simStep(dt) {
       g.onRoad && lastDrift ? lastDrift.strength : 0,
       g.onRoad && lastMud ? lastMud.strength : 0,
       g.onRoad && lastOil ? lastOil.strength * 0.8 : 0,
+      g.onRoad && lastHail?.inside ? lastHail.strength * 0.55 : 0,
       g.onRoad && lastFord?.inside ? lastFord.strength * 0.8 : 0,
       inWater ? 0.8 : 0,
       envSurface.precipitation === 'rain' ? (draftStrength || 0) * 0.7 : 0,
@@ -1720,7 +1748,8 @@ function simStep(dt) {
       * (g.onRoad && lastMud ? 1 - lastMud.gripCut : 1)
       * (g.onRoad && lastOil ? 1 - lastOil.gripCut : 1)
       * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1)
-      * (g.onRoad && lastSpeedHump ? 1 - lastSpeedHump.gripCut : 1),
+      * (g.onRoad && lastSpeedHump ? 1 - lastSpeedHump.gripCut : 1)
+      * (g.onRoad && lastHail?.inside ? 1 - lastHail.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
       + (lastBlackIce ? lastBlackIce.dragAdd : 0)
@@ -1730,7 +1759,8 @@ function simStep(dt) {
       + (g.onRoad && lastMud ? lastMud.dragAdd : 0)
       + (g.onRoad && lastOil ? lastOil.dragAdd : 0)
       + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0)
-      + (g.onRoad && lastSpeedHump ? lastSpeedHump.dragAdd : 0),
+      + (g.onRoad && lastSpeedHump ? lastSpeedHump.dragAdd : 0)
+      + (g.onRoad && lastHail?.inside ? lastHail.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1787,6 +1817,7 @@ function simStep(dt) {
   vehicle._driftKind = lastDriftKind;
   vehicle._mud = g2.onRoad && lastMud ? lastMud.strength : 0;
   vehicle._oil = g2.onRoad && lastOil ? lastOil.strength : 0;
+  vehicle._hail = g2.onRoad && lastHail?.inside ? lastHail.strength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
   vehicle._speedHump = g2.onRoad && lastSpeedHump ? lastSpeedHump.strength : 0;
   // The ridge is real ground: lift the grounded car by the hump's
@@ -2184,6 +2215,19 @@ function frame() {
     fogBankLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, opacityScale: lastFogBank?.suitability ?? 0 },
   );
+  // Storm picture: settled stones + advance boards for hail cells in
+  // the streamed window, and stones falling around the car while it
+  // is inside one (hailView.js); a scene too calm for convection
+  // (suitability ~0) hides the settled stones entirely.
+  hailView.update(
+    hailLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    {
+      road, terrain, dt: paused ? 0 : dt,
+      opacityScale: lastHail?.suitability ?? 0,
+      strength: started && !paused && lastHail?.inside ? lastHail.strength : 0,
+      focus: { x: vehicle.x, y: vehicle.y || 0, z: vehicle.z },
+    },
+  );
 
   // Scenic viewpoints: the tracker watches for a stop on the pad
   // (viewpoints.js). Updated even while paused (dt 0, events
@@ -2378,6 +2422,9 @@ function frame() {
   // A gusting crosswind buffets the bodywork — a gentler shake than the
   // rumble strip, and only while the gust is actually blowing.
   if (started && !paused && lastGust?.gusting) rig.addTrauma?.(dt * 0.3 * lastGust.strength);
+  // Stones drumming on the bodywork: a light rapid rattle through
+  // the shell while inside a hail cell (hailstorms.js).
+  if (started && !paused && lastHail?.inside) rig.addTrauma?.(dt * 0.35 * lastHail.strength);
 
   // audio
   if (started) {
@@ -2412,7 +2459,13 @@ function frame() {
     precipitation: environment.getSurface?.().precipitation || 'none',
     speedMps: Math.abs(vehicle.speed),
   });
-  audio.setAmbience?.(started && !paused ? lastAmbience : null);
+  // Inside a hail cell the rain bed swells into the stones' patter
+  // (hailstorms.js) — the snapshot keeps the scene's own ambience.
+  audio.setAmbience?.(started && !paused
+    ? (lastHail?.inside
+      ? { ...lastAmbience, rainLevel: Math.max(lastAmbience.rainLevel || 0, lastHail.strength) }
+      : lastAmbience)
+    : null);
   // Crossing bell, horn and passing rumble fade with the train's
   // distance (railCrossings.js decides); silent while paused.
   audio.setRailCrossing?.(started && !paused ? lastRailCrossing : null);
@@ -2798,7 +2851,8 @@ function frame() {
         * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
         * (lastFord?.inside ? 1 - lastFord.gripCut : 1)
         * (lastDrift ? 1 - lastDrift.gripCut : 1)
-        * (lastOil ? 1 - lastOil.gripCut : 1),
+        * (lastOil ? 1 - lastOil.gripCut : 1)
+        * (lastHail?.inside ? 1 - lastHail.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -2858,6 +2912,19 @@ function frame() {
       return `IN FOG · VIS ${vis}m · AIM ${rec} ${unit}`;
     }
     return `FOG AHEAD · IN ${Math.round(lastFogBank.distanceM)}m`;
+  })() : null);
+  // Hail chip: the cell ahead with its distance while approaching,
+  // then the stone size, the pace to aim for and the metres of
+  // storm still to cross while inside it (hailstorms.js).
+  ui.setHail?.(started && !paused && lastHail?.phase ? (() => {
+    const label = hailLabel(settings.location);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastHail.inside) {
+      const aim = Math.round((lastHail.recommendedMps || 0) * 3.6 * conv);
+      return `${label} · ${lastHail.stoneMm}mm · AIM ${aim} ${unit} · OUT ${Math.round(lastHail.exitDistanceM)}m`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastHail.distanceM)}m`;
   })() : null);
   // Viewpoint chip: the arrival briefly; otherwise the named pull-out
   // ahead with its distance, the invitation while alongside on the
@@ -3016,6 +3083,7 @@ function frame() {
         speedZonesCompleted: speedZoneTracker.completed,
         roadwork: lastRoadwork,
         fogBank: lastFogBank,
+        hail: lastHail,
         viewpoint: lastViewpoint,
         viewpointEvent: lastViewpointEvent,
         railCrossing: lastRailCrossing,

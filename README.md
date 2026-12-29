@@ -37,6 +37,19 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Localized hailstorms** — seeded convective cells now park
+  themselves on stretches of road in cloudy shoulder-season
+  afternoons (crystal hail offworld): an amber `HAIL` board, then
+  stones rattling off the bodywork and bouncing white off tarmac
+  strewn with settled ice that sheds grip like ball bearings,
+  before the cell thins and the road opens dry again. The HUD names
+  the next cell ahead, the stone size and pace inside it, every
+  assist eases off to that pace on its own, and the rain bed swells
+  into the stones' patter while you push through. Pure logic
+  (`hailSuitability`, `hailLayout`, `computeHail`) in
+  `src/world/hailstorms.js` with unit tests, rendered as settled
+  stones, boards and a falling-stone cloud in
+  `src/world/hailView.js`.
 - **Horse and rider** — a ridden horse (a tall strider beast
   offworld) walks the driving lane at 8.6–13.0 km/h in a four-beat
   gait — swinging legs, bobbing body, swishing tail — in a helmeted
