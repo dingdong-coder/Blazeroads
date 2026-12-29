@@ -141,6 +141,7 @@ export function createUI(callbacks) {
   const windscreenBadge = byId('windscreen-badge');
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
+  const speedHumpBadge = byId('speedhump-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
   const hitchhikerBadge = byId('hitchhiker-badge');
@@ -194,6 +195,7 @@ export function createUI(callbacks) {
     setFord,
     setDrift,
     setCattleGrid,
+    setSpeedHump,
     setSheep,
     setMud,
     setHitchhiker,
@@ -932,6 +934,26 @@ export function createUI(callbacks) {
       lastCattleGridText = t;
     }
     cattleGridBadge.hidden = false;
+  }
+
+  // Speed-hump indicator: main shows the hump ahead with its
+  // distance while approaching, and the pace to aim for plus the
+  // metres of ridge still to cross while on it (speedHumps.js).
+  // Guarded, like setCattleGrid.
+  let lastSpeedHumpText = null;
+  function setSpeedHump(text) {
+    if (!speedHumpBadge) return;
+    if (text == null || text === '') {
+      if (!speedHumpBadge.hidden) speedHumpBadge.hidden = true;
+      lastSpeedHumpText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastSpeedHumpText) {
+      speedHumpBadge.textContent = t;
+      lastSpeedHumpText = t;
+    }
+    speedHumpBadge.hidden = false;
   }
 
   // Sheep-crossing indicator: main names the flock ahead with its

@@ -22,6 +22,7 @@ import {
   isBusIndex, busCruiseMps, resetBusSchedule, stepBusSchedule, busStopping,
   BUS_LENGTH_M, BUS_WIDTH_M, BUS_LANE_M, BUS_STOP_LANE_M,
 } from './buses.js';
+import { computeSpeedHump } from '../world/speedHumps.js';
 
 // Fake headlight beam length (m). The cone is additive and unlit, so it
 // costs no real lights; trafficLights.js decides how visible it is.
@@ -828,9 +829,17 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         const lane = Math.max(-hw * 0.68, Math.min(hw * 0.68,
           Math.sign(a.lane) * Math.min(Math.abs(a.lane), hw * 0.55) + edgeShift + weaveM));
         a.occupiedLane = lane; // snapshot lane = the lane actually occupied
+        // Village speed humps are real ground for traffic too
+        // (speedHumps.js): ride the ridge by the same profile the
+        // player feels, flat for a bus over a short wheelbase.
+        const humpHit = computeSpeedHump({
+          s: a.s, lat: lane, halfWidth: hw, seed,
+          vehicle: a.kind === 'bus' || a.kind === 'coach' ? 'coach'
+            : a.kind === 'cyclist' ? 'bike' : 'coupe',
+        });
         a.group.position.set(
           smp.x + smp.rightX * lane,
-          smp.y + 0.07,
+          smp.y + 0.07 + (humpHit ? humpHit.riseM : 0),
           smp.z + smp.rightZ * lane,
         );
         a.group.rotation.y = a.dir > 0 ? smp.heading : smp.heading + Math.PI;

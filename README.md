@@ -37,6 +37,15 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Village speed humps** — two striped ridges straddle every
+  village's zebra crossing, lifting the car as it climbs (a bike
+  faithfully, a coach flatter) and thumping harder the faster they
+  are taken: ease to the 15–20 km/h pace the HUD names
+  (`SPEED HUMP · AIM 18 km/h`) and it is a gentle nod, while the
+  assists hold that pace on their own and traffic rides the same
+  profile through the village. Pure logic (`speedHumpLayout`,
+  `computeSpeedHump`, `createSpeedHumpTracker`) in
+  `src/world/speedHumps.js` with unit tests.
 - **Hitchhikers** — a seeded traveller waits on the right verge every
   couple of kilometres, bound for the next village, viewpoint or
   landmark: stop beside the thumb in your own lane to pick them up,

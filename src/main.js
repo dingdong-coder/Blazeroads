@@ -57,6 +57,8 @@ import { computeDrift, driftLayout, driftSuitability as computeDriftSuitability,
 import { createDrifts } from './world/driftView.js';
 import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTracker, CATTLE_GRID_ASSIST_M } from './world/cattleGrids.js';
 import { createCattleGrids } from './world/cattleGridView.js';
+import { computeSpeedHump, speedHumpLayout, nextSpeedHump, createSpeedHumpTracker, SPEED_HUMP_ASSIST_M } from './world/speedHumps.js';
+import { createSpeedHumps } from './world/speedHumpView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
 import { createSheepCrossings } from './world/sheepView.js';
 import { createHitchhikerTracker, hitchhikerLayout, hitchhikerLabel, riderName, destinationName } from './world/hitchhikers.js';
@@ -282,6 +284,11 @@ const driftView = createDrifts(scene);
 // layout): steel bar pits and advance boards for farm crossings,
 // persisted across world rebuilds like the other views.
 const cattleGridView = createCattleGrids(scene);
+// Speed hump view (speedHumpView.js over the pure speedHumps.js
+// layout): striped village ridges and advance boards for the
+// traffic-calming humps, persisted across world rebuilds like the
+// other views.
+const speedHumpView = createSpeedHumps(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -426,6 +433,16 @@ let lastCattleGrid = null;
 let lastCattleGridAhead = null;
 let cattleGridCrossings = 0;
 let lastCattleGridCrossing = null;
+// Village speed humps (speedHumps.js): the striped ridge at/near the
+// car — its rise lifts the grounded car, its crest grip cut and drag
+// fold into the dynamics surface, its pace caps the assists, and the
+// tracker fires once per hump at pace (thud + jolt + speed scrub via
+// the shared bump feedback).
+const speedHumpTracker = createSpeedHumpTracker();
+let lastSpeedHump = null;
+let lastSpeedHumpAhead = null;
+let speedHumpCrossings = 0;
+let lastSpeedHumpCrossing = null;
 // Sheep crossings (sheepCrossings.js): the seeded flock at/near the
 // car — waiting on its verge, then ambling across in a file as the
 // car draws up. The tracker snapshot drives the pooled flock view,
@@ -696,6 +713,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastCattleGridAhead = null;
   lastCattleGridCrossing = null;
   cattleGridTracker.reset(); // …nor thud for landing on fresh bars
+  lastSpeedHump = null; // …nor keep riding the old village ridge
+  lastSpeedHumpAhead = null;
+  lastSpeedHumpCrossing = null;
+  speedHumpTracker.reset(); // …nor thud for landing on a fresh crest
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
   lastWetBrakes = wetBrakeTracker.reset(); // …nor still dripping from the stream left behind
   lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
@@ -1360,6 +1381,25 @@ function simStep(dt) {
         ? lastCattleGridAhead.recommendedMps : null);
     if (gridPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, gridPace);
   }
+  // Village speed humps: the striped ridge at/near the car
+  // (speedHumps.js) — every assist holds the hump's pace approaching
+  // or on the ridge; the manual driver gets the HUD warning, the
+  // lift, the crest grip cut/drag below and the thump. The tracker
+  // fires once per hump at pace (applied after the step).
+  lastSpeedHump = computeSpeedHump({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road ? road.widthAt(carS) : null,
+    speed: vehicle.speed, seed: road?.seed ?? seed, vehicle: settings.vehicle,
+  });
+  lastSpeedHumpAhead = !lastSpeedHump ? nextSpeedHump({
+    s: carS, seed: road?.seed ?? seed,
+  }) : null;
+  const speedHumpEvent = speedHumpTracker.update(lastSpeedHump, vehicle.speed);
+  if (assistMode !== 'off') {
+    const humpPace = lastSpeedHump?.recommendedMps
+      ?? (lastSpeedHumpAhead && lastSpeedHumpAhead.distanceM <= SPEED_HUMP_ASSIST_M
+        ? lastSpeedHumpAhead.recommendedMps : null);
+    if (humpPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, humpPace);
+  }
   // Farm-gate mud: the slick at the car (mud.js) — every assist holds
   // the slick's pace approaching or in it, and the steering assists
   // step their lane clear of a slick that can be stepped around; the
@@ -1626,7 +1666,8 @@ function simStep(dt) {
       * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1)
       * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1)
       * (g.onRoad && lastMud ? 1 - lastMud.gripCut : 1)
-      * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1),
+      * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1)
+      * (g.onRoad && lastSpeedHump ? 1 - lastSpeedHump.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
       + (lastBlackIce ? lastBlackIce.dragAdd : 0)
@@ -1634,7 +1675,8 @@ function simStep(dt) {
       + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0)
       + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0)
       + (g.onRoad && lastMud ? lastMud.dragAdd : 0)
-      + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0),
+      + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0)
+      + (g.onRoad && lastSpeedHump ? lastSpeedHump.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
     drivetrain: settings.drivetrain,
@@ -1691,6 +1733,11 @@ function simStep(dt) {
   vehicle._driftKind = lastDriftKind;
   vehicle._mud = g2.onRoad && lastMud ? lastMud.strength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
+  vehicle._speedHump = g2.onRoad && lastSpeedHump ? lastSpeedHump.strength : 0;
+  // The ridge is real ground: lift the grounded car by the hump's
+  // profile height at its wheels (speedHumps.js scales the rise by
+  // wheelbase), so climbing it is a ride up and over, not a decal.
+  if (g2.onRoad && lastSpeedHump) vehicle.y += lastSpeedHump.riseM;
 
   // Pothole strike: entering a crater at pace (potholes.js tracker)
   // tugs the car toward the hole and scrubs speed in proportion to
@@ -1734,6 +1781,29 @@ function simStep(dt) {
     if (bumpCooldown <= 0) {
       bumpCooldown = 0.5;
       pendingBump = { ...cattleGridEvent, strength: sev, targetX: undefined };
+      lastBump = pendingBump;
+      bumps += 1;
+    }
+  }
+
+  // Speed-hump crossing: cresting a village ridge at pace
+  // (speedHumps.js tracker) scrubs speed in proportion to the vault,
+  // with the shared bump thud/jolt/chip naming the hump.
+  if (speedHumpEvent) {
+    const sev = speedHumpEvent.severity;
+    vehicle.speed -= Math.sign(vehicle.speed) * Math.abs(vehicle.speed) * 0.08 * sev;
+    const sy4 = Math.sin(vehicle.heading), cy4 = Math.cos(vehicle.heading);
+    vehicle.vx = vehicle.speed * -sy4 + (vehicle.latSpeed || 0) * cy4;
+    vehicle.vz = vehicle.speed * -cy4 + (vehicle.latSpeed || 0) * -sy4;
+    if (Array.isArray(vehicle.wheels)) {
+      const Rw4 = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+      for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw4;
+    }
+    speedHumpCrossings += 1;
+    lastSpeedHumpCrossing = speedHumpEvent;
+    if (bumpCooldown <= 0) {
+      bumpCooldown = 0.5;
+      pendingBump = { ...speedHumpEvent, strength: sev, targetX: undefined };
       lastBump = pendingBump;
       bumps += 1;
     }
@@ -1985,6 +2055,7 @@ function frame() {
     const bumpName = ev.kind === 'barrier' ? 'BARRIER'
       : ev.kind === 'pothole' ? 'POTHOLE'
       : ev.kind === 'cattle-grid' ? 'CATTLE GRID'
+      : ev.kind === 'speed-hump' ? 'SPEED HUMP'
       : ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
       ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
@@ -2154,6 +2225,12 @@ function frame() {
     cattleGridLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain },
   );
+  // Roadside picture: striped village ridges and advance boards for
+  // speed humps in the streamed window (speedHumpView.js).
+  speedHumpView.update(
+    speedHumpLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -2236,6 +2313,12 @@ function frame() {
   if (started && !paused && (vehicle._cattleRattle || 0) > 0.05) {
     rig.addTrauma?.(dt * 0.85 * vehicle._cattleRattle * clamp(Math.abs(vehicle.speed) / 14, 0.35, 1.6));
   }
+  // Climbing a village speed hump thumps once over the ridge — a
+  // soft, speed-sized jolt while the wheels are on the rise
+  // (speedHumps.js strength), gentler than the cattle-grid rattle.
+  if (started && !paused && (vehicle._speedHump || 0) > 0.05) {
+    rig.addTrauma?.(dt * 0.5 * vehicle._speedHump * clamp(Math.abs(vehicle.speed) / 10, 0.3, 1.5));
+  }
   audio.setRumble?.(started && !paused ? rumbleStrength : 0);
   // A gusting crosswind buffets the bodywork — a gentler shake than the
   // rumble strip, and only while the gust is actually blowing.
@@ -2253,6 +2336,7 @@ function frame() {
         : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
         : (vehicle._mud || 0) > 0.05 ? 'offroad'
         : (vehicle._cattleRattle || 0) > 0.05 ? 'offroad'
+        : (vehicle._speedHump || 0) > 0.05 ? 'offroad'
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
         : vehicle._onRoad ? 'road' : 'offroad',
       // Hot discs squeal under the pads while braking (brakeFade.js);
@@ -2448,6 +2532,19 @@ function frame() {
       return `CATTLE GRID · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
     }
     return `CATTLE GRID AHEAD · IN ${Math.round(lastCattleGridAhead.distanceM)}m`;
+  })() : null);
+  // Speed-hump chip: the ridge ahead with its distance while
+  // approaching, then the pace to aim for and the metres of ridge
+  // still to cross while on it (speedHumps.js).
+  ui.setSpeedHump?.(started && !paused && (lastSpeedHump || lastSpeedHumpAhead) ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastSpeedHump) {
+      const aim = Math.round((lastSpeedHump.recommendedMps || 0) * 3.6 * conv);
+      const out = Math.max(0, lastSpeedHump.hump.s1 - carS);
+      return `SPEED HUMP · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
+    }
+    return `SPEED HUMP AHEAD · IN ${Math.round(lastSpeedHumpAhead.distanceM)}m`;
   })() : null);
   // Sheep-crossing chip: the flock ahead with its distance while
   // approaching, then the call to give room while the file is on the
@@ -2812,6 +2909,8 @@ function frame() {
         potholeAvoidance: lastPotholeAvoidance,
         cattleGrid: lastCattleGrid, cattleGridAhead: lastCattleGridAhead,
         cattleGridCrossings, lastCattleGridCrossing,
+        speedHump: lastSpeedHump, speedHumpAhead: lastSpeedHumpAhead,
+        speedHumpCrossings, lastSpeedHumpCrossing,
         brakeFade: lastBrakeFade,
         wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,

@@ -2,6 +2,26 @@
 
 ## Latest Changes
 
+- **Village speed humps**: every seeded village now carries two
+  striped, raised-cosine speed humps straddling its zebra crossing —
+  one each way of it, so neither direction reaches the pedestrians
+  without first settling down — and each hump is a real rise in the
+  road that lifts the car as it climbs (a bike faithfully, a coach
+  bridging it flatter), goes light at the crest, and thumps through
+  the bodywork in proportion to the pace it is taken at, so a village
+  finally asks for its signed pace with the road itself instead of
+  only with a board. The HUD names the next ridge ahead (`SPEED HUMP
+  AHEAD · IN 210m`) and the pace plus metres of ridge still to cross
+  while on it (`SPEED HUMP · AIM 18 km/h · OUT 2m`), traffic cars ride
+  the same profile as they pass through the village, and every
+  assist holds the hump's 15–20 km/h pace approaching and over it on
+  its own. The pure layout, profile, rise and once-per-hump tracker
+  logic lives in `src/world/speedHumps.js` (`speedHumpLayout`,
+  `computeSpeedHump`, `nextSpeedHump`, `speedHumpAssistCap`,
+  `createSpeedHumpTracker`) with unit tests, rendered as striped
+  segmented ridges with advance boards in
+  `src/world/speedHumpView.js`, ridden by traffic in
+  `src/vehicle/traffic.js`, and fed each step in `src/main.js`.
 - **Hitchhikers**: a seeded traveller now waits on the right-hand
   verge every couple of kilometres — pack on their back, thumb out
   (a glowing wrist-band offworld) — bound for the next village,
