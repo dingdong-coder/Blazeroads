@@ -144,6 +144,7 @@ export function createUI(callbacks) {
   const speedHumpBadge = byId('speedhump-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
+  const oilBadge = byId('oil-badge');
   const hitchhikerBadge = byId('hitchhiker-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
@@ -199,6 +200,7 @@ export function createUI(callbacks) {
     setSpeedHump,
     setSheep,
     setMud,
+    setOil,
     setHitchhiker,
     setCyclist,
     setEmergency,
@@ -994,6 +996,25 @@ export function createUI(callbacks) {
       lastMudText = t;
     }
     mudBadge.hidden = false;
+  }
+
+  // Diesel/oil-spill indicator: main shows it while the car is on a
+  // spill with the pace to aim for, and names the next spill ahead
+  // otherwise (oilSpills.js). Guarded writes, like setMud.
+  let lastOilText = null;
+  function setOil(text) {
+    if (!oilBadge) return;
+    if (text == null || text === '') {
+      if (!oilBadge.hidden) oilBadge.hidden = true;
+      lastOilText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastOilText) {
+      oilBadge.textContent = t;
+      lastOilText = t;
+    }
+    oilBadge.hidden = false;
   }
 
   // Hitchhiker indicator: main names the traveller ahead and their

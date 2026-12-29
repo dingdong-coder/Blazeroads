@@ -2,6 +2,26 @@
 
 ## Latest Changes
 
+- **Diesel spills**: seeded rainbow sheens of leaked fuel now lie down
+  one wheel track every few hundred metres — a short, dark, violet-and-
+  teal film in the wet seasons (pale coolant offworld), worst after
+  rain floats the oil up and spreads it — so a long drive gains the
+  slickest surface on the road to read ahead instead of only bends to
+  get through. Rolling onto one sheds up to 55% of grip at any pace
+  while barely dragging at all (oil is slippery, not sticky, as mud
+  is), coats the windscreen with a film only the washer clears, and
+  the HUD names the next spill ahead (`DIESEL AHEAD · IN 210m`) and
+  the pace plus metres of film still to cross while on it (`DIESEL ·
+  AIM 29 km/h · OUT 14m`). Full Autodrive, Autosteer and cruise hold
+  that pace on their own and step their lane clear of a spill that
+  can be stepped around, bracing through one that sprawls too wide.
+  Spills never lie in a tunnel bore, on a bridge deck, through a
+  village or across the rails. The pure suitability, layout, bite and
+  avoidance logic lives in `src/world/oilSpills.js`
+  (`oilSuitability`, `oilLayout`, `computeOilSpill`, `nextOilSpill`,
+  `oilAvoidance`, `oilRecommendedMps`), rendered as
+  iridescent film decals in `src/world/roadMesh.js` and fed each step
+  in `src/main.js`.
 - **Horse and rider on the road**: one extra same-direction traveller
   now walks a horse (a tall strider beast offworld) down the driving
   lane at 8.6–13.0 km/h — the slowest leader on the road — stepping

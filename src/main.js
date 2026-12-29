@@ -25,6 +25,7 @@ import { computePuddle, puddleKind as computePuddleKind } from './world/puddles.
 import { computePothole, potholeAvoidance, createPotholeTracker } from './world/potholes.js';
 import { computeBlackIce, blackIceSuitability as computeBlackIceSuitability, nextBlackIce, blackIceAvoidance } from './world/blackIce.js';
 import { computeMud, mudSuitability as computeMudSuitability, nextMud, mudAvoidance, mudLabel, MUD_ASSIST_M } from './world/mud.js';
+import { computeOilSpill, oilSuitability as computeOilSuitability, nextOilSpill, oilAvoidance, oilLabel, OIL_ASSIST_M } from './world/oilSpills.js';
 import { computeGravel, gravelSuitability as computeGravelSuitability } from './world/gravel.js';
 import { createJourneyTracker } from './world/journey.js';
 import { computeAmbience } from './world/ambience.js';
@@ -387,6 +388,14 @@ let lastBlackIceAvoidance = null;
 let lastMud = null;
 let lastMudAhead = null;
 let lastMudAvoidance = null;
+// Diesel/oil spills (oilSpills.js): the rainbow film under the car, if
+// any — sheds a heavy slice of grip at any pace while barely dragging,
+// coats the glass with grime the washer must clear; the ahead picture
+// warns the HUD, the assists hold the spill's pace, and the steering
+// assists step their lane clear when one can be stepped around.
+let lastOil = null;
+let lastOilAhead = null;
+let lastOilAvoidance = null;
 // Loose gravel stretches (gravel.js): the seeded unpaved stretch at/
 // near the car — its grip cut and rolling drag fold into the dynamics
 // surface while on it, its recommended pace caps the assists, and the
@@ -706,6 +715,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastMud = null; // …nor keep slipping on the old slick
   lastMudAhead = null;
   lastMudAvoidance = null;
+  lastOil = null; // …nor keep sliding on the old rainbow film
+  lastOilAhead = null;
+  lastOilAvoidance = null;
   lastPothole = null; // …nor keep rattling over the old crater
   lastPotholeHit = null;
   lastPotholeAvoidance = null;
@@ -1436,6 +1448,42 @@ function simStep(dt) {
       suitability: mudSuitabilityNow,
     })
     : null;
+  // Diesel/oil spills: the film at the car (oilSpills.js) — every assist
+  // holds the spill's pace approaching or in it, and the steering
+  // assists step their lane clear of a spill that can be stepped
+  // around; the grip cut (heavy, drag-free) and the glass grime fold
+  // in below.
+  const oilSuitabilityNow = computeOilSuitability({
+    season: settings.season, weather: settings.weather,
+    location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  lastOil = road && oilSuitabilityNow > 0 ? computeOilSpill({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+    speed: vehicle.speed, seed: road.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: oilSuitabilityNow,
+  }) : null;
+  lastOilAhead = !lastOil && oilSuitabilityNow > 0 && road ? nextOilSpill({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+    seed: road.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: oilSuitabilityNow,
+  }) : null;
+  if (assistMode !== 'off') {
+    const oilPace = lastOil?.recommendedMps
+      ?? (lastOilAhead && lastOilAhead.distanceM <= OIL_ASSIST_M
+        ? lastOilAhead.recommendedMps : null);
+    if (oilPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, oilPace);
+  }
+  lastOilAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? oilAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+      suitability: oilSuitabilityNow,
+    })
+    : null;
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1492,6 +1540,8 @@ function simStep(dt) {
       : lastDriftAvoidance ? { laneOffset: lastDriftAvoidance.laneOffsetM }
       // …and failing that, off a slick of farm-gate mud.
       : lastMudAvoidance ? { laneOffset: lastMudAvoidance.laneOffsetM }
+      // …and failing that, off a film of diesel.
+      : lastOilAvoidance ? { laneOffset: lastOilAvoidance.laneOffsetM }
       // …and failing that, clear of a scree face shedding stones.
       : (assistMode === 'autodrive' || assistMode === 'autosteer')
         && lastRockfall?.laneActive && lastRockfall.laneOffsetM != null
@@ -1642,6 +1692,7 @@ function simStep(dt) {
       g.onRoad && lastGravel?.inside ? lastGravel.strength : 0,
       g.onRoad && lastDrift ? lastDrift.strength : 0,
       g.onRoad && lastMud ? lastMud.strength : 0,
+      g.onRoad && lastOil ? lastOil.strength * 0.8 : 0,
       g.onRoad && lastFord?.inside ? lastFord.strength * 0.8 : 0,
       inWater ? 0.8 : 0,
       envSurface.precipitation === 'rain' ? (draftStrength || 0) * 0.7 : 0,
@@ -1667,6 +1718,7 @@ function simStep(dt) {
       * (g.onRoad && lastFord?.inside ? 1 - lastFord.gripCut : 1)
       * (g.onRoad && lastDrift ? 1 - lastDrift.gripCut : 1)
       * (g.onRoad && lastMud ? 1 - lastMud.gripCut : 1)
+      * (g.onRoad && lastOil ? 1 - lastOil.gripCut : 1)
       * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1)
       * (g.onRoad && lastSpeedHump ? 1 - lastSpeedHump.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
@@ -1676,6 +1728,7 @@ function simStep(dt) {
       + (g.onRoad && lastFord?.inside ? lastFord.dragAdd : 0)
       + (g.onRoad && lastDrift ? lastDrift.dragAdd : 0)
       + (g.onRoad && lastMud ? lastMud.dragAdd : 0)
+      + (g.onRoad && lastOil ? lastOil.dragAdd : 0)
       + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0)
       + (g.onRoad && lastSpeedHump ? lastSpeedHump.dragAdd : 0),
     slope: g.slope,
@@ -1733,6 +1786,7 @@ function simStep(dt) {
   vehicle._drift = g2.onRoad && lastDrift ? lastDrift.strength : 0;
   vehicle._driftKind = lastDriftKind;
   vehicle._mud = g2.onRoad && lastMud ? lastMud.strength : 0;
+  vehicle._oil = g2.onRoad && lastOil ? lastOil.strength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
   vehicle._speedHump = g2.onRoad && lastSpeedHump ? lastSpeedHump.strength : 0;
   // The ridge is real ground: lift the grounded car by the hump's
@@ -2336,6 +2390,7 @@ function frame() {
         : (vehicle._ford || 0) > 0.05 ? 'wet'
         : (vehicle._drift || 0) > 0.05 ? (vehicle._driftKind === 'snow' ? 'snow' : 'offroad')
         : (vehicle._mud || 0) > 0.05 ? 'offroad'
+        : (vehicle._oil || 0) > 0.05 ? 'wet'
         : (vehicle._cattleRattle || 0) > 0.05 ? 'offroad'
         : (vehicle._speedHump || 0) > 0.05 ? 'offroad'
         : (vehicle._gravel || 0) > 0.05 ? 'offroad'
@@ -2394,6 +2449,13 @@ function frame() {
   // Farm-gate mud likewise follows the fields: wet seasons churn it
   // up, falling snow locks the gates (guarded inside roadMesh).
   roadMesh?.setMudSuitability?.(computeMudSuitability({
+    season: settings.season, weather: settings.weather,
+    location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  }));
+  // Diesel film likewise follows the wetness of the road: rain floats
+  // the rainbow up, falling snow buries it (guarded inside roadMesh).
+  roadMesh?.setOilSuitability?.(computeOilSuitability({
     season: settings.season, weather: settings.weather,
     location: settings.location,
     precipitation: environment.getSurface?.().precipitation,
@@ -2467,6 +2529,19 @@ function frame() {
       return `${label} · AIM ${aim} ${unit} · OUT ${Math.round(lastMud.exitDistanceM)}m`;
     }
     return `${label} AHEAD · IN ${Math.round(lastMudAhead.distanceM)}m`;
+  })() : null);
+  // Diesel chip: the spill ahead with its distance while approaching,
+  // then the pace to aim for and the metres of film still to cross
+  // while on it (oilSpills.js) — coolant offworld.
+  ui.setOil?.(started && !paused && (lastOil || lastOilAhead) ? (() => {
+    const label = oilLabel(settings.location);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastOil) {
+      const aim = Math.round((lastOil.recommendedMps || 0) * 3.6 * conv);
+      return `${label} · AIM ${aim} ${unit} · OUT ${Math.round(lastOil.exitDistanceM)}m`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastOilAhead.distanceM)}m`;
   })() : null);
   // Gravel chip: the loose stretch ahead with its distance while
   // approaching, then the pace to aim for and the metres of stone
@@ -2722,7 +2797,8 @@ function frame() {
         * (lastBlackIce ? 1 - lastBlackIce.gripCut : 1)
         * (lastGravel?.inside ? 1 - lastGravel.gripCut : 1)
         * (lastFord?.inside ? 1 - lastFord.gripCut : 1)
-        * (lastDrift ? 1 - lastDrift.gripCut : 1),
+        * (lastDrift ? 1 - lastDrift.gripCut : 1)
+        * (lastOil ? 1 - lastOil.gripCut : 1),
       vehicle: settings.vehicle,
       onRoad: vehicle._onRoad,
     })
@@ -2911,6 +2987,7 @@ function frame() {
         blackIce: lastBlackIce, blackIceAhead: lastBlackIceAhead,
         blackIceAvoidance: lastBlackIceAvoidance,
         mud: lastMud, mudAhead: lastMudAhead, mudAvoidance: lastMudAvoidance,
+        oil: lastOil, oilAhead: lastOilAhead, oilAvoidance: lastOilAvoidance,
         gravel: lastGravel,
         ford: lastFord,
         drift: lastDrift, driftAhead: lastDriftAhead, driftKind: lastDriftKind,

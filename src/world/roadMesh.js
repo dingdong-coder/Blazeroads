@@ -11,6 +11,7 @@ import { blackIceLayout } from './blackIce.js';
 import { gravelLayout } from './gravel.js';
 import { fordLayout } from './fords.js';
 import { mudLayout } from './mud.js';
+import { oilLayout } from './oilSpills.js';
 
 const TEX = {
   asphaltDiff: '/textures/asphalt_02/Diffuse_2k.webp',
@@ -479,6 +480,56 @@ export function createRoadMesh(road) {
     rutMesh.instanceMatrix.needsUpdate = true;
   }
 
+  // Diesel/oil spills (oilSpills.js): short rainbow sheens drifting
+  // down one wheel track — a dark, glossy, iridescent film barely
+  // dragging but throwing its grip away. Same layout/seed as the
+  // physics (oilLayout), so the spill the tyres slip on is the spill
+  // in the picture; suitability follows the wetness of the road.
+  const OIL_CAP = 16;
+  const oilMesh = new THREE.InstancedMesh(PUDDLE_GEO, new THREE.MeshPhysicalMaterial({
+    color: 0x241a33, roughness: 0.12, metalness: 0.1,
+    transparent: true, opacity: 0.62, depthWrite: false,
+    iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [120, 620],
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  }), OIL_CAP);
+  oilMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  oilMesh.frustumCulled = false;
+  oilMesh.renderOrder = 2;
+  oilMesh.count = 0;
+  oilMesh.name = 'diesel-oil-spills';
+  group.add(oilMesh);
+  let oilSuitabilityLevel = 0;
+  function setOilSuitability(suitability) {
+    const k = Number.isFinite(suitability) ? Math.max(0, Math.min(1, suitability)) : 0;
+    if (k === oilSuitabilityLevel) return;
+    oilSuitabilityLevel = k;
+    lastS = Number.NEGATIVE_INFINITY; // force a rebuild with the new sheens
+  }
+
+  function layoutOil(s0, s1) {
+    let count = 0;
+    if (oilSuitabilityLevel > 0) {
+      const seed = Number.isFinite(currentRoad.seed) ? currentRoad.seed : 0;
+      for (const p of oilLayout(s0, s1, (s) => currentRoad.widthAt(s), seed, oilSuitabilityLevel)) {
+        if (count >= OIL_CAP) break;
+        const smp = currentRoad.sampleAt(p.sMid);
+        _studE.set(Math.atan(smp.slope || 0), smp.heading, 0, 'YXZ');
+        _studQ.setFromEuler(_studE);
+        _studP.set(
+          smp.x + smp.rightX * p.lat,
+          smp.y + 0.1,
+          smp.z + smp.rightZ * p.lat,
+        );
+        _studS.set(Math.max(0.3, p.latHalfM), 1, Math.max(1, p.lengthM / 2));
+        _studM.compose(_studP, _studQ, _studS);
+        _studS.set(1, 1, 1);
+        oilMesh.setMatrixAt(count++, _studM);
+      }
+    }
+    oilMesh.count = count;
+    oilMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Loose gravel stretches (gravel.js): where the seal gives out the
   // road loses its asphalt markings and runs as packed stone across
   // the full width. One ribbon mesh, its geometry rebuilt with the
@@ -736,6 +787,7 @@ export function createRoadMesh(road) {
     layoutPuddles(s0, s1);
     layoutBlackIce(s0, s1);
     layoutMud(s0, s1);
+    layoutOil(s0, s1);
     layoutPotholes(s0, s1);
     layoutGravel(s0, s1);
     layoutFords(s0, s1);
@@ -747,6 +799,7 @@ export function createRoadMesh(road) {
     setPuddleKind,
     setBlackIceSuitability,
     setMudSuitability,
+    setOilSuitability,
     setGravelSuitability,
     setFordSuitability,
     update(focusS) {
@@ -783,6 +836,8 @@ export function createRoadMesh(road) {
       group.remove(mudMesh);
       rutMesh.material.dispose();
       group.remove(rutMesh);
+      oilMesh.material.dispose();
+      group.remove(oilMesh);
       gravelMesh.geometry.dispose();
       gravelMat.map?.dispose();
       gravelMat.dispose();
