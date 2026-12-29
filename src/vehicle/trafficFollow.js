@@ -21,6 +21,7 @@
 
 import { tractorHornCruiseMps } from './tractors.js';
 import { cyclistHornCruiseMps } from './cyclists.js';
+import { horseHornCruiseMps } from './horses.js';
 import { busSpeedCapMps } from './buses.js';
 
 export const TRAFFIC_FOLLOW = {
@@ -90,7 +91,10 @@ export function desiredGapM(speed) {
 // applyHornReaction also sets its edgeT so it hugs the verge. A cyclist
 // (kind 'cyclist', cyclists.js) has even less to give: legs are legs, so
 // its pace does not rise at all and it makes the whole concession
-// sideways, wobbling as it goes.
+// sideways, wobbling as it goes. A horse (kind 'horse', horses.js)
+// is the middle case: its walk has a faster gait to offer, so a horn
+// lifts it into a brief hurried trot (still capped well below road
+// pace) while it also steps toward the verge, head raised.
 export function effectiveCruiseMps(a) {
   const cruise = agentCruise(a);
   // A bus (kind 'bus', buses.js) answers to its timetable instead of
@@ -99,6 +103,7 @@ export function effectiveCruiseMps(a) {
   if (a?.kind === 'bus') return busSpeedCapMps(a);
   if (finiteOr(a?.hornT, 0) > 0) {
     if (a?.kind === 'cyclist') return cyclistHornCruiseMps(cruise);
+    if (a?.kind === 'horse') return horseHornCruiseMps(cruise);
     if (a?.kind === 'tractor') return tractorHornCruiseMps(cruise);
     const boosted = cruise * TRAFFIC_FOLLOW.hornBoostMul + TRAFFIC_FOLLOW.hornBoostAddMps;
     return Math.min(boosted, Math.max(cruise, TRAFFIC_FOLLOW.hornMaxSpeedMps));
@@ -152,7 +157,8 @@ export function applyHornReaction(agents, honk) {
     // same edge offset it uses for oncoming cars) so the gap it makes
     // is beside it, not ahead of it. A honked cyclist does the same —
     // and wobbles harder while it does (cyclists.js startled pose).
-    if (sameBest.kind === 'tractor' || sameBest.kind === 'cyclist') {
+    // A honked horse steps the same way, head up and trotting.
+    if (sameBest.kind === 'tractor' || sameBest.kind === 'cyclist' || sameBest.kind === 'horse') {
       sameBest.edgeT = Math.max(finiteOr(sameBest.edgeT, 0), TRAFFIC_FOLLOW.hornDurationS);
     }
     reacted++;

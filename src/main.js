@@ -71,6 +71,7 @@ import { createSunGlareTracker, glareAssistCap } from './world/sunGlare.js';
 import { createWindscreenTracker, windscreenAssistCap } from './vehicle/windscreen.js';
 import { createDazzleTracker, dazzleAssistCap } from './vehicle/dazzle.js';
 import { nearestCyclistAhead, cyclistLabel } from './vehicle/cyclists.js';
+import { nearestHorseAhead, horseLabel } from './vehicle/horses.js';
 import { nearestBusAhead, busLabel, busStopLayout } from './vehicle/buses.js';
 import { createBusStops } from './world/busStopView.js';
 import { computeEmergencyEncounter, emergencyAssistCap, emergencyYieldLaneM, emergencyLabel, EMERGENCY_YIELD_ASSIST_M } from './vehicle/emergency.js';
@@ -2611,6 +2612,17 @@ function frame() {
     const unit = settings.units === 'mph' ? 'mph' : 'km/h';
     const pace = Math.round(ahead.speedMps * 3.6 * conv);
     return `${label} AHEAD · ${pace} ${unit} · IN ${dist}m`;
+  })() : null);
+  // Horse chip: the next horse and rider ahead in the driving lane
+  // with their walking pace, so the slowest leader on the road is
+  // slowed for — and passed wide — in time (horses.js).
+  ui.setHorse?.(started && !paused ? (() => {
+    const ahead = nearestHorseAhead({ s: carS, agents: traffic?.getAgents?.() || [] });
+    if (!ahead) return null;
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    const pace = Math.round(ahead.speedMps * 3.6 * conv);
+    return `${horseLabel(settings.location)} AHEAD · ${pace} ${unit} · IN ${Math.round(ahead.distanceM)}m`;
   })() : null);
   // Emergency chip: the unit astern with its distance while it
   // closes, the plea to pull over while the car is still in its path,

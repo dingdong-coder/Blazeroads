@@ -37,6 +37,15 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Horse and rider** — a ridden horse (a tall strider beast
+  offworld) walks the driving lane at 8.6–13.0 km/h in a four-beat
+  gait — swinging legs, bobbing body, swishing tail — in a helmeted
+  hi-vis rider: catch up gently, follow the walk (traffic queues
+  behind it), and pass wide, since no slipstream hides behind a
+  horse; honk and it trots a few seconds toward the verge, head
+  high, before settling back to the walk. Pure logic
+  (`horseCruiseMps`, `horseHornCruiseMps`, `horseGait`,
+  `nearestHorseAhead`) in `src/vehicle/horses.js` with unit tests.
 - **Village speed humps** — two striped ridges straddle every
   village's zebra crossing, lifting the car as it climbs (a bike
   faithfully, a coach flatter) and thumping harder the faster they

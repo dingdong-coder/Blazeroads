@@ -621,6 +621,17 @@ kbd {
   display: none;
 }
 
+.horse-badge {
+  background: rgba(180, 83, 9, 0.18);
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fef3c7;
+  font-weight: 700;
+}
+
+.horse-badge[hidden] {
+  display: none;
+}
+
 .brakes-badge {
   background: rgba(248, 113, 113, 0.16);
   border-color: rgba(248, 113, 113, 0.65);

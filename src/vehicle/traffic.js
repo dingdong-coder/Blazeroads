@@ -22,6 +22,10 @@ import {
   isBusIndex, busCruiseMps, resetBusSchedule, stepBusSchedule, busStopping,
   BUS_LENGTH_M, BUS_WIDTH_M, BUS_LANE_M, BUS_STOP_LANE_M,
 } from './buses.js';
+import {
+  isHorseIndex, horseCruiseMps, horseGait,
+  HORSE_LENGTH_M, HORSE_WIDTH_M, HORSE_LANE_M,
+} from './horses.js';
 import { computeSpeedHump } from '../world/speedHumps.js';
 
 // Fake headlight beam length (m). The cone is additive and unlit, so it
@@ -367,6 +371,172 @@ function makeCyclist(rng, offworld) {
   };
 }
 
+// A horse and rider (horses.js) modelled facing -z like the cars, so
+// the lane/heading code is shared. In the hills: a bay/chestnut/grey
+// horse under a rider in a helmet and hi-vis vest. Offworld the horse
+// becomes a tall pale strider beast with glowing tack bands, but the
+// walk, sway and reflective rear tab are the same. The legs are
+// hip/shoulder pivots swung in the four-beat walk by horseGait in
+// update(); the neck pivot raises its head when a horn startles it.
+const HORSE_COATS = [0x6b4026, 0x8a5a33, 0x3a3230, 0x9a938c, 0xc2a15c];
+const STRIDER_COATS = [0xb8a8d8, 0x9fb4c8, 0xc8b8a8];
+
+function makeHorse(rng, offworld) {
+  const group = new THREE.Group();
+  group.rotation.order = 'YXZ';
+  const coatMat = new THREE.MeshStandardMaterial({
+    color: offworld
+      ? STRIDER_COATS[rng.int(STRIDER_COATS.length)]
+      : HORSE_COATS[rng.int(HORSE_COATS.length)],
+    roughness: 0.85, metalness: 0.05,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b2320, roughness: 0.9 });
+  const tackMat = new THREE.MeshStandardMaterial({
+    color: offworld ? 0x2bd9c0 : 0x5a3a22, roughness: 0.6,
+    emissive: offworld ? 0x1f8a7a : 0x000000, emissiveIntensity: offworld ? 0.9 : 0,
+  });
+  const vestMat = new THREE.MeshStandardMaterial({
+    color: 0xd97a16, roughness: 0.7,
+    emissive: 0x9a5200, emissiveIntensity: 0.35,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98e6a, roughness: 0.8 });
+  const silverMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d8d8, roughness: 0.35, metalness: 0.6,
+    emissive: 0xaaaaaa, emissiveIntensity: 0.25,
+  });
+  function box(w, h, d, mat, x, y, z, parent = group) {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.05), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+  function tube(parent, x1, y1, z1, x2, y2, z2, r, mat) {
+    const a = new THREE.Vector3(x1, y1, z1);
+    const b = new THREE.Vector3(x2, y2, z2);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 8), mat);
+    m.position.copy(a).lerp(b, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  // Body group (bobs with the gait in update()): barrel, chest and
+  // hindquarters, withers at the front (-z).
+  const bodyG = new THREE.Group();
+  group.add(bodyG);
+  box(0.62, 0.72, 1.95, coatMat, 0, 1.32, 0.05, bodyG);          // barrel
+  box(0.56, 0.66, 0.55, coatMat, 0, 1.3, -0.95, bodyG);          // chest
+  box(0.6, 0.68, 0.5, coatMat, 0, 1.34, 0.95, bodyG);            // hindquarters
+  // Neck pivot at the withers: raised by horseGait when startled.
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 1.55, -1.05);
+  bodyG.add(neckPivot);
+  const neck = box(0.3, 0.95, 0.42, coatMat, 0, 0.32, -0.18, neckPivot);
+  neck.rotation.x = 0.55;
+  const mane = box(0.1, 0.9, 0.3, darkMat, 0, 0.42, -0.02, neckPivot);
+  mane.rotation.x = 0.55;
+  const head = box(0.26, 0.32, 0.72, coatMat, 0, 0.62, -0.55, neckPivot);
+  head.rotation.x = 0.5;
+  box(0.2, 0.22, 0.3, darkMat, 0, 0.42, -0.82, neckPivot);       // muzzle
+  for (const sx of [-0.09, 0.09]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 8), coatMat);
+    ear.position.set(sx, 0.88, -0.28);
+    ear.castShadow = true;
+    neckPivot.add(ear);
+  }
+  // Bridle brow band in glowing tack — the head's readable trim.
+  box(0.3, 0.06, 0.06, tackMat, 0, 0.72, -0.42, neckPivot);
+  // Tail pivot at the dock: swishes in update().
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 1.58, 1.18);
+  bodyG.add(tailPivot);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.11, 0.85, 8), darkMat);
+  tail.position.set(0, -0.38, 0.1);
+  tail.rotation.x = -0.35;
+  tail.castShadow = true;
+  tailPivot.add(tail);
+  // Legs: shoulder/hip pivots, swung by the gait in update(). Order
+  // matches horseGait's legs: frontLeft, frontRight, hindLeft, hindRight.
+  const gaitLegs = [];
+  function leg(x, z) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 1.12, z);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.07, 1.05, 10), coatMat);
+    upper.position.y = -0.52;
+    upper.castShadow = true;
+    pivot.add(upper);
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.12, 10), darkMat);
+    hoof.position.y = -1.06;
+    pivot.add(hoof);
+    bodyG.add(pivot);
+    gaitLegs.push(pivot);
+    return pivot;
+  }
+  leg(-0.22, -0.82); leg(0.22, -0.82); leg(-0.24, 0.82); leg(0.24, 0.82);
+
+  // Saddle, blanket and the rider sitting over the withers.
+  box(0.72, 0.08, 0.8, tackMat, 0, 1.72, 0.05, bodyG);           // blanket
+  box(0.44, 0.14, 0.5, darkMat, 0, 1.8, 0.05, bodyG);            // saddle
+  const riderG = new THREE.Group();
+  riderG.position.set(0, 1.86, 0.08);
+  bodyG.add(riderG);
+  const torso = box(0.38, 0.56, 0.26, vestMat, 0, 0.28, -0.04, riderG); // hi-vis torso
+  torso.rotation.x = 0.18;
+  box(0.4, 0.07, 0.28, silverMat, 0, 0.3, -0.03, riderG);        // reflective band
+  const riderHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), skinMat);
+  riderHead.position.set(0, 0.68, -0.12);
+  riderHead.castShadow = true;
+  riderG.add(riderHead);
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), darkMat);
+  helmet.position.copy(riderHead.position);
+  helmet.position.y += 0.015;
+  helmet.castShadow = true;
+  riderG.add(helmet);
+  tube(riderG, -0.1, 0.46, -0.08, -0.16, 0.08, -0.52, 0.035, vestMat); // arms to reins
+  tube(riderG, 0.1, 0.46, -0.08, 0.16, 0.08, -0.52, 0.035, vestMat);
+  tube(bodyG, -0.14, 1.86, 0.05, -0.36, 1.42, -0.18, 0.05, darkMat);    // rider legs
+  tube(bodyG, 0.14, 1.86, 0.05, 0.36, 1.42, -0.18, 0.05, darkMat);
+  tube(bodyG, -0.36, 1.42, -0.18, -0.34, 1.1, -0.05, 0.04, darkMat);
+  tube(bodyG, 0.36, 1.42, -0.18, 0.34, 1.1, -0.05, 0.04, darkMat);
+  // Reins from the rider's hands to the bit.
+  tube(bodyG, -0.16, 1.94, -0.44, -0.08, 2.12, -1.62, 0.015, darkMat);
+  tube(bodyG, 0.16, 1.94, -0.44, 0.08, 2.12, -1.62, 0.015, darkMat);
+
+  // Reflectors a following driver reads: a white chest band up front
+  // and a red tab on the blanket's rear edge — the lamp pair of an
+  // animal in the lane, lit by the same glow logic as the cars.
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xf2f0ea, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.4,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0x550000, emissive: 0xff2211, emissiveIntensity: 1.4, roughness: 0.4,
+  });
+  box(0.3, 0.1, 0.05, headMat, 0, 1.45, -1.24, bodyG);
+  box(0.34, 0.12, 0.05, tailMat, 0, 1.72, 1.24, bodyG);
+  const beamLen = 7;
+  const beamGeo = new THREE.CylinderGeometry(0.05, 0.5, beamLen, 12, 1, true);
+  beamGeo.rotateX(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.set(0, 1.45, -1.24 - beamLen / 2);
+  beam.renderOrder = 5;
+  beam.visible = false;
+  group.add(beam);
+  return {
+    group, wheels: [], length: HORSE_LENGTH_M, width: HORSE_WIDTH_M,
+    tailMat, headMat, beam, beamMat,
+    gaitLegs, neckPivot, tailPivot, bodyG,
+  };
+}
+
 const BUS_PAINTS = [0x1f7a6d, 0xb3392e, 0xd8cfb8, 0x2e5e8a];
 
 // The bus (buses.js): a tall, long single-decker (a shuttle offworld,
@@ -635,6 +805,44 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
       occupiedLane: EMERGENCY_RIGHT_LANE_M,
     });
   }
+  // One horse and rider beyond the roster (horses.js): the slowest
+  // leader on the road, walking in the driving lane. Appended after
+  // the roster exactly like the emergency unit, so the nine roster
+  // slots (cars, tractors, bus, cyclists, oncoming) are untouched;
+  // isHorseIndex(agents.length - 1 before the push) holds for it.
+  {
+    const built = makeHorse(rng, offworld);
+    group.add(built.group);
+    const cruise = horseCruiseMps(rng.next());
+    agents.push({
+      group: built.group,
+      wheels: built.wheels,
+      tailMat: built.tailMat,
+      headMat: built.headMat,
+      beam: built.beam,
+      beamMat: built.beamMat,
+      beaconMat: null,
+      beaconPhase: rng.range(0, Math.PI * 2),
+      pedalL: null,
+      pedalR: null,
+      width: built.width,
+      gaitLegs: built.gaitLegs,
+      neckPivot: built.neckPivot,
+      tailPivot: built.tailPivot,
+      bodyG: built.bodyG,
+      kind: 'horse',
+      beamK: 0,
+      length: built.length,
+      s: 420 + rng.range(0, 60),
+      speed: cruise,
+      cruise,
+      braking: false,
+      dir: 1,
+      hornT: 0, edgeT: 0,
+      lane: HORSE_LANE_M,
+      occupiedLane: HORSE_LANE_M,
+    });
+  }
   // Reused snapshot for slipstream drafting (drafting.js): plain data,
   // refreshed in update(); getAgents() itself never allocates.
   const snapshot = agents.map((a) => ({ s: 0, lane: 0, dir: 1, speed: 0, length: 4.6, width: a.width || 1.8, braking: false, horned: false, beam: 0, kind: 'car', dwelling: false, stopping: false, nextStopS: NaN }));
@@ -823,6 +1031,26 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
             a.pedalL.rotation.x = swing;
             a.pedalR.rotation.x = -swing;
           }
+        } else if (a.kind === 'horse') {
+          // The four-beat walk (horses.js): legs swing on their own
+          // phases, the body bobs and sways with them, the tail
+          // swishes, and a horn-raised head comes up high — the
+          // startled picture a following driver reads at a glance.
+          const gait = horseGait({
+            t: elapsedS, phase: a.beaconPhase || 0, speedMps: a.speed,
+            startled: (a.hornT || 0) > 0 || (a.edgeT || 0) > 0,
+          });
+          a.group.rotation.z = gait.swayRad;
+          if (a.bodyG) a.bodyG.position.y = gait.bobM;
+          if (a.gaitLegs) {
+            const L = gait.legs;
+            a.gaitLegs[0].rotation.x = L.frontLeft;
+            a.gaitLegs[1].rotation.x = L.frontRight;
+            a.gaitLegs[2].rotation.x = L.hindLeft;
+            a.gaitLegs[3].rotation.x = L.hindRight;
+          }
+          if (a.neckPivot) a.neckPivot.rotation.x = -gait.headRaise * 0.38;
+          if (a.tailPivot) a.tailPivot.rotation.z = gait.tailSwish * 0.4;
         } else {
           a.group.rotation.z = 0;
         }
@@ -835,7 +1063,7 @@ export function createTraffic({ road, seed, count = 9, location = 'hills' }) {
         const humpHit = computeSpeedHump({
           s: a.s, lat: lane, halfWidth: hw, seed,
           vehicle: a.kind === 'bus' || a.kind === 'coach' ? 'coach'
-            : a.kind === 'cyclist' ? 'bike' : 'coupe',
+            : a.kind === 'cyclist' || a.kind === 'horse' ? 'bike' : 'coupe',
         });
         a.group.position.set(
           smp.x + smp.rightX * lane,

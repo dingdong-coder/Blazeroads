@@ -148,6 +148,7 @@ export function createUI(callbacks) {
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
+  const horseBadge = byId('horse-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
   const pauseScreen = byId('pause-screen');
@@ -202,6 +203,7 @@ export function createUI(callbacks) {
     setCyclist,
     setEmergency,
     setBus,
+    setHorse,
     setBrakes,
     setTyres,
     setGlare,
@@ -1069,6 +1071,25 @@ export function createUI(callbacks) {
       lastBusText = t;
     }
     busBadge.hidden = false;
+  }
+
+  // Horse indicator: main names the horse and rider ahead with its
+  // walking pace while approaching, so the slowest leader on the
+  // road is slowed for in time (horses.js). Guarded, like setBus.
+  let lastHorseText = null;
+  function setHorse(text) {
+    if (!horseBadge) return;
+    if (text == null || text === '') {
+      if (!horseBadge.hidden) horseBadge.hidden = true;
+      lastHorseText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastHorseText) {
+      horseBadge.textContent = t;
+      lastHorseText = t;
+    }
+    horseBadge.hidden = false;
   }
 
   // Brake-fade indicator: main shows it while the discs run warm or

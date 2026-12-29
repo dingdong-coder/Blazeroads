@@ -53,10 +53,11 @@ export function computeDraft(player, agents, out) {
     if (!a || !Number.isFinite(a.s)) continue;
     // Same-direction cars only: an oncoming car has no wake to ride.
     // A cyclist (cyclists.js) is tucked behind nobody's tow either —
-    // a bicycle punches no car-sized hole in the air.
+    // a bicycle punches no car-sized hole in the air. A horse
+    // (horses.js) is the same: animal-shaped air is not car air.
     const dir = a.dir === undefined ? 1 : a.dir;
     if (!(dir > 0)) continue;
-    if (a.kind === 'cyclist') continue;
+    if (a.kind === 'cyclist' || a.kind === 'horse') continue;
     const aLen = Math.max(1, finiteOr(a.length, DEFAULT_LENGTH));
     const gapM = (a.s - pS) - (pLen + aLen) / 2; // bumper-to-bumper
     if (gapM < 0 || gapM > ZERO_GAP_M) continue;

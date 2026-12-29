@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Horse and rider on the road**: one extra same-direction traveller
+  now walks a horse (a tall strider beast offworld) down the driving
+  lane at 8.6–13.0 km/h — the slowest leader on the road — stepping
+  through a true four-beat walk with swinging legs, a bobbing, swaying
+  body and a swishing tail, the rider in a helmet and hi-vis vest with
+  reflective bands front and rear, so a long drive gains an animal to
+  catch up on gently, follow a while (traffic queues behind the walk),
+  and swing genuinely wide to pass instead of only meeting machines.
+  The HUD names them ahead with their pace (`HORSE & RIDER AHEAD · 11
+  km/h · IN 120m`), no slipstream hides behind a horse, its width is
+  honoured by the solid-traffic collision so an honest wide pass never
+  clips it, and full Autodrive follows and passes it like any slow
+  leader. Honk and the horse does the one hurried thing it can: it
+  breaks into a brief trot (never a gallop), steps toward the verge,
+  and heads up high, stride quickening, before settling back to the
+  walk. The pure pace, trot cap and gait logic lives in
+  `src/vehicle/horses.js` (`isHorseIndex`, `horseCruiseMps`,
+  `horseHornCruiseMps`, `horseGait`, `nearestHorseAhead`) with unit
+  tests, the honk reaction in `src/vehicle/trafficFollow.js`, the
+  no-tow rule in `src/vehicle/drafting.js`, and the walking horse
+  renders in `src/vehicle/traffic.js`.
 - **Village speed humps**: every seeded village now carries two
   striped, raised-cosine speed humps straddling its zebra crossing —
   one each way of it, so neither direction reaches the pedestrians
