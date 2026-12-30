@@ -123,6 +123,7 @@ export function createUI(callbacks) {
   const roadworksBadge = byId('roadworks-badge');
   const fogBadge = byId('fog-badge');
   const hailBadge = byId('hail-badge');
+  const dustDevilBadge = byId('dustdevil-badge');
   const viewpointBadge = byId('viewpoint-badge');
   const railBadge = byId('rail-badge');
   const tunnelBadge = byId('tunnel-badge');
@@ -222,6 +223,7 @@ export function createUI(callbacks) {
     setRoadworks,
     setFog,
     setHail,
+    setDustDevil,
     setViewpoint,
     setRailCrossing,
     setTunnel,
@@ -1526,6 +1528,25 @@ export function createUI(callbacks) {
       lastHailText = t;
     }
     hailBadge.hidden = false;
+  }
+
+  // Dust devil warning: main shows the funnel ahead with its
+  // distance while it spins on its verge, then the pace to aim for
+  // while it crosses (dustDevils.js). Guarded writes, like setHail.
+  let lastDustDevilText = null;
+  function setDustDevil(text) {
+    if (!dustDevilBadge) return;
+    if (text == null || text === '') {
+      if (!dustDevilBadge.hidden) dustDevilBadge.hidden = true;
+      lastDustDevilText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastDustDevilText) {
+      dustDevilBadge.textContent = t;
+      lastDustDevilText = t;
+    }
+    dustDevilBadge.hidden = false;
   }
 
   // Scenic viewpoint notice: main shows the named pull-out ahead with

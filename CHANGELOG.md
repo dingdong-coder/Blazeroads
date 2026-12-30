@@ -2,6 +2,30 @@
 
 ## Latest Changes
 
+- **Dust devils**: seeded whirlwinds now spin up on verges in clear,
+  hot weather — a translucent funnel of orbiting dust (a pale dust
+  spiral offworld) signed by an amber `DUST DEVIL` board, tall enough
+  to read from 400 m out — so the clearest days on the road gain
+  weather with a visible edge instead of bare horizon. As you draw
+  up, the funnel wanders out across the tarmac leaning into its spin,
+  and driving through its skirt shoves the car sideways in the
+  direction it is crossing (hardest on a bike, gentlest in the coach)
+  through the same lateral channel as the gusts and ford currents,
+  with dust spattering the glass and a whoosh on the gust channel,
+  while the HUD names the next funnel ahead (`DUST DEVIL AHEAD · IN
+  210m`) and the pace to aim for while it crosses (`DUST DEVIL
+  CROSSING · AIM 36 km/h`). Full Autodrive, Autosteer and cruise hold
+  that pace on their own, cloudy and wet scenes spin nothing at all,
+  clear summer middays spin hardest, and funnels never cross a tunnel
+  bore, a bridge deck, a village or the rails. The pure suitability,
+  layout, crossing choreography and skirt-push logic lives in
+  `src/world/dustDevils.js` (`dustDevilSuitability`,
+  `dustDevilLayout`, `createDustDevilTracker`,
+  `devilRecommendedMps`, `dustDevilLabel`) with unit tests, rendered
+  as spinning funnels with orbiting debris and advance boards in
+  `src/world/dustDevilView.js`, kept clear of stray random trees,
+  rocks, fences and houses by `src/world/props.js`, and fed each step
+  in `src/main.js`.
 - **Localized hailstorms**: seeded convective cells now park
   themselves on stretches of road instead of rain falling as one
   blanket over the whole scene — an amber `HAIL` advance board

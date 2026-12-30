@@ -37,6 +37,17 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Dust devils** — seeded whirlwinds now spin up on verges in clear,
+  hot weather (pale dust spirals offworld): an amber `DUST DEVIL`
+  board, then a translucent funnel of orbiting dust wanders out
+  across the tarmac as you draw up, and its skirt shoves the car
+  sideways (a bike hardest, a coach gentlest) while dust spatters
+  the glass. The HUD names the next funnel ahead and the pace to aim
+  for while it crosses, the assists hold that pace on their own, and
+  wet or cloudy scenes spin nothing. Pure logic
+  (`dustDevilSuitability`, `dustDevilLayout`, `createDustDevilTracker`)
+  in `src/world/dustDevils.js` with unit tests, rendered as spinning
+  funnels with orbiting debris in `src/world/dustDevilView.js`.
 - **Localized hailstorms** — seeded convective cells now park
   themselves on stretches of road in cloudy shoulder-season
   afternoons (crystal hail offworld): an amber `HAIL` board, then

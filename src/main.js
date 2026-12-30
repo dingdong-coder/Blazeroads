@@ -40,6 +40,8 @@ import { computeFogBank, fogBankLayout } from './world/fogBanks.js';
 import { createFogBanks } from './world/fogBankView.js';
 import { computeHail, hailLayout, hailLabel } from './world/hailstorms.js';
 import { createHailstorms } from './world/hailView.js';
+import { createDustDevilTracker, dustDevilLayout, dustDevilLabel, devilRecommendedMps } from './world/dustDevils.js';
+import { createDustDevils } from './world/dustDevilView.js';
 import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
 import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
@@ -251,6 +253,11 @@ const fogBankView = createFogBanks(scene);
 // settled stones + advance boards for cells in the streamed window,
 // and a falling-stone cloud around the car while inside a cell.
 const hailView = createHailstorms(scene);
+// Dust devil view (dustDevilView.js over the pure dustDevils.js
+// tracker): spinning funnels posed from the tracker snapshots plus
+// their advance boards, persisted across world rebuilds like the
+// other views.
+const dustDevilView = createDustDevils(scene);
 // Scenic viewpoint view (viewpointView.js over the pure viewpoints.js
 // layout): gravel pull-outs with a named sign, bench, picnic table
 // and telescope, persisted across world rebuilds like the other views.
@@ -349,6 +356,7 @@ function buildWorld() {
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   sheepTracker.reset(); // …and re-gathers its flocks on their verges (stale files never follow a new seed)
   hitchhikerTracker.reset(); hitchChipTimer = 0; hitchChipText = null; // …and no passenger from the old road rides the new seed
+  dustDevilTracker.reset(); // …and re-gathers its funnels on their verges (stale whirlwinds never follow a new seed)
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
   viewpointTracker.reset(road.seed); // …and re-plants its scenic pull-outs (road.seed: the same seed the view lays out from)
@@ -570,6 +578,15 @@ let localFogDensity = null;
 // assists, and the HUD names the cell ahead and the stone size
 // while inside it.
 let lastHail = null;
+// Dust devils (dustDevils.js): the seeded funnel at/near the car —
+// waiting spinning on its verge, then crossing the tarmac as the car
+// draws up. The tracker snapshot drives the pooled funnel view, the
+// HUD chip, the assists' devil pace, and the skirt's sideways shove
+// through the same lateral-force channel as the gusts and the ford
+// current (strongest on a bike, gentlest in the coach).
+const dustDevilTracker = createDustDevilTracker();
+let lastDustDevil = null;
+let lastDustDevilEvent = null;
 // Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
 // car — approach distance, pulled-in state and the stop-to-arrive
 // event that chimes once per pad. The tracker is rebuilt with the
@@ -787,6 +804,9 @@ function resetCarToRoad(s, keepSpeed) {
   lastVillageEvent = null;
   villageTracker.reset(); // …nor send the old village's pedestrians stepping out
   sheepTracker.reset(); // …nor send the old flock stepping out under the car
+  dustDevilTracker.reset(); // …nor send the old funnel stepping out under the car
+  lastDustDevil = null;
+  lastDustDevilEvent = null;
   lastSheep = null;
   lastSheepEvent = null;
   beamTracker.reset(); // …nor keep auto-dipping main beam for the old road's traffic
@@ -1207,6 +1227,23 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastHail.assistActive && lastHail.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastHail.recommendedMps);
+  }
+  // Dust devils: every assist holds the pace the funnel's skirt asks
+  // for while one is about ahead (dustDevils.js); the manual driver
+  // gets the HUD warning, the visible funnel stepping out, and the
+  // sideways shove through the skirt (folded into the surface below,
+  // exactly like a gust).
+  lastDustDevil = dustDevilTracker.update({
+    s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed, dt,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+    halfWidthM: road ? road.widthAt(carS) : null,
+    vehicle: settings.vehicle, road,
+  });
+  if (lastDustDevil?.event) lastDustDevilEvent = lastDustDevil.event;
+  if (assistMode !== 'off' && lastDustDevil?.assistActive && lastDustDevil.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastDustDevil.recommendedMps);
   }
   // Railway level crossings: while the barriers are down ahead, every
   // assist eases to the stop line and waits (railCrossings.js gives
@@ -1721,6 +1758,7 @@ function simStep(dt) {
       g.onRoad && lastMud ? lastMud.strength : 0,
       g.onRoad && lastOil ? lastOil.strength * 0.8 : 0,
       g.onRoad && lastHail?.inside ? lastHail.strength * 0.55 : 0,
+      lastDustDevil ? lastDustDevil.pushStrength * 0.5 : 0,
       g.onRoad && lastFord?.inside ? lastFord.strength * 0.8 : 0,
       inWater ? 0.8 : 0,
       envSurface.precipitation === 'rain' ? (draftStrength || 0) * 0.7 : 0,
@@ -1772,7 +1810,8 @@ function simStep(dt) {
     // water — both are a lateral force in the tyre model, so the
     // assists steer against the stream exactly as against the wind.
     crosswind: (lastGust ? lastGust.accelMps2 : 0)
-      + (g.onRoad && lastFord?.inside ? lastFord.currentAccelMps2 : 0),
+      + (g.onRoad && lastFord?.inside ? lastFord.currentAccelMps2 : 0)
+      + (lastDustDevil ? lastDustDevil.pushAccelMps2 : 0),
   };
   const prevSpeed = vehicle.speed;
   // Brake fade (brakeFade.js): the commanded pedal pours heat into
@@ -1818,6 +1857,7 @@ function simStep(dt) {
   vehicle._mud = g2.onRoad && lastMud ? lastMud.strength : 0;
   vehicle._oil = g2.onRoad && lastOil ? lastOil.strength : 0;
   vehicle._hail = g2.onRoad && lastHail?.inside ? lastHail.strength : 0;
+  vehicle._devil = lastDustDevil ? lastDustDevil.pushStrength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
   vehicle._speedHump = g2.onRoad && lastSpeedHump ? lastSpeedHump.strength : 0;
   // The ridge is real ground: lift the grounded car by the hump's
@@ -2228,6 +2268,14 @@ function frame() {
       focus: { x: vehicle.x, y: vehicle.y || 0, z: vehicle.z },
     },
   );
+  // Whirlwind picture: spinning funnels posed from the tracker
+  // snapshots plus their advance boards (dustDevilView.js); a scene
+  // too wet or still for spinners (suitability ~0) hides them entirely.
+  dustDevilView.update(lastDustDevil?.devils || [], {
+    road, terrain, location: settings.location,
+    opacityScale: lastDustDevil?.suitability ?? 0,
+    layout: dustDevilLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+  });
 
   // Scenic viewpoints: the tracker watches for a stop on the pad
   // (viewpoints.js). Updated even while paused (dt 0, events
@@ -2422,6 +2470,11 @@ function frame() {
   // A gusting crosswind buffets the bodywork — a gentler shake than the
   // rumble strip, and only while the gust is actually blowing.
   if (started && !paused && lastGust?.gusting) rig.addTrauma?.(dt * 0.3 * lastGust.strength);
+  // Inside a dust devil's skirt the funnel buffets the bodywork the
+  // same way — a light shake sized by the shove (dustDevils.js).
+  if (started && !paused && (lastDustDevil?.pushStrength || 0) > 0.02) {
+    rig.addTrauma?.(dt * 0.35 * lastDustDevil.pushStrength);
+  }
   // Stones drumming on the bodywork: a light rapid rattle through
   // the shell while inside a hail cell (hailstorms.js).
   if (started && !paused && lastHail?.inside) rig.addTrauma?.(dt * 0.35 * lastHail.strength);
@@ -2446,7 +2499,11 @@ function frame() {
       // it rides the same tyre-screech timbre as a sliding tyre.
       screech: clamp(Math.max(Math.abs(vehicle.latSpeed || 0) / 8, lastBrakeFade?.squeal || 0), 0, 1),
       draft: draftStrength,
-      gust: started && !paused && lastGust ? lastGust.strength : 0,
+      // A dust devil's skirt whooshes through the same gust channel
+      // while the car is inside it (dustDevils.js).
+      gust: started && !paused
+        ? Math.max(lastGust ? lastGust.strength : 0, lastDustDevil?.pushStrength || 0)
+        : 0,
     });
   }
 
@@ -2926,6 +2983,21 @@ function frame() {
     }
     return `${label} AHEAD · IN ${Math.round(lastHail.distanceM)}m`;
   })() : null);
+  // Dust devil chip: the funnel ahead with its distance while it
+  // spins on its verge, then the pace to aim for while it crosses
+  // (dustDevils.js).
+  ui.setDustDevil?.(started && !paused && lastDustDevil?.devil ? (() => {
+    const label = dustDevilLabel(settings.location);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastDustDevil.phase === 'crossing') {
+      const aim = Math.round((lastDustDevil.recommendedMps
+        ?? devilRecommendedMps((lastDustDevil.devil.peak || 0.6)
+          * (lastDustDevil.suitability || 0))) * 3.6 * conv);
+      return `${label} CROSSING · AIM ${aim} ${unit}`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastDustDevil.distanceM)}m`;
+  })() : null);
   // Viewpoint chip: the arrival briefly; otherwise the named pull-out
   // ahead with its distance, the invitation while alongside on the
   // tarmac, and the rested place-name while pulled in.
@@ -3084,6 +3156,8 @@ function frame() {
         roadwork: lastRoadwork,
         fogBank: lastFogBank,
         hail: lastHail,
+        dustDevil: lastDustDevil, dustDevilEvent: lastDustDevilEvent,
+        dustDevilsCrossed: dustDevilTracker.devilsCrossed,
         viewpoint: lastViewpoint,
         viewpointEvent: lastViewpointEvent,
         railCrossing: lastRailCrossing,
