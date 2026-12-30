@@ -145,6 +145,7 @@ export function createUI(callbacks) {
   const rainGlass = byId('rain-glass');
   const cattleGridBadge = byId('cattlegrid-badge');
   const speedHumpBadge = byId('speedhump-badge');
+  const speedCameraBadge = byId('speedcamera-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
   const oilBadge = byId('oil-badge');
@@ -202,6 +203,7 @@ export function createUI(callbacks) {
     setDrift,
     setCattleGrid,
     setSpeedHump,
+    setSpeedCamera,
     setSheep,
     setMud,
     setOil,
@@ -983,6 +985,25 @@ export function createUI(callbacks) {
       lastSpeedHumpText = t;
     }
     speedHumpBadge.hidden = false;
+  }
+
+  // Speed-camera indicator: main shows the van ahead with its
+  // distance while approaching, and the limit to aim for while in
+  // its sights (speedCameras.js). Guarded, like setSpeedHump.
+  let lastSpeedCameraText = null;
+  function setSpeedCamera(text) {
+    if (!speedCameraBadge) return;
+    if (text == null || text === '') {
+      if (!speedCameraBadge.hidden) speedCameraBadge.hidden = true;
+      lastSpeedCameraText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastSpeedCameraText) {
+      speedCameraBadge.textContent = t;
+      lastSpeedCameraText = t;
+    }
+    speedCameraBadge.hidden = false;
   }
 
   // Sheep-crossing indicator: main names the flock ahead with its

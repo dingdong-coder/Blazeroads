@@ -66,6 +66,8 @@ import { computeCattleGrid, cattleGridLayout, nextCattleGrid, createCattleGridTr
 import { createCattleGrids } from './world/cattleGridView.js';
 import { computeSpeedHump, speedHumpLayout, nextSpeedHump, createSpeedHumpTracker, SPEED_HUMP_ASSIST_M } from './world/speedHumps.js';
 import { createSpeedHumps } from './world/speedHumpView.js';
+import { computeSpeedCamera, speedCameraLayout, nextSpeedCamera, speedCameraLabel, createSpeedCameraTracker, SPEED_CAMERA_ASSIST_M } from './world/speedCameras.js';
+import { createSpeedCameras } from './world/speedCameraView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
 import { createSheepCrossings } from './world/sheepView.js';
 import { createHitchhikerTracker, hitchhikerLayout, hitchhikerLabel, riderName, destinationName } from './world/hitchhikers.js';
@@ -310,6 +312,11 @@ const cattleGridView = createCattleGrids(scene);
 // traffic-calming humps, persisted across world rebuilds like the
 // other views.
 const speedHumpView = createSpeedHumps(scene);
+// Speed camera van view (speedCameraView.js over the pure
+// speedCameras.js layout): white vans parked on a verge with the
+// camera pod aimed across the lane, persisted across world
+// rebuilds like the other views; triggerFlash bursts the lens.
+const speedCameraView = createSpeedCameras(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -486,6 +493,17 @@ let lastSpeedHump = null;
 let lastSpeedHumpAhead = null;
 let speedHumpCrossings = 0;
 let lastSpeedHumpCrossing = null;
+// Speed camera vans (speedCameras.js): the van in whose sights the
+// car sits — its limit caps the assists approaching and in the
+// sights, and the tracker fires once per van when a pass is over
+// that limit (lens flash + chirp + a HUD readout naming the pace;
+// no fine, no points — still zen).
+const speedCameraTracker = createSpeedCameraTracker();
+let lastSpeedCamera = null;
+let lastSpeedCameraAhead = null;
+let speedCameraFlashes = 0;
+let lastSpeedCameraFlash = null;
+let speedCameraFlashUntil = 0; // performance.now() deadline for the flashed readout
 // Sheep crossings (sheepCrossings.js): the seeded flock at/near the
 // car — waiting on its verge, then ambling across in a file as the
 // car draws up. The tracker snapshot drives the pooled flock view,
@@ -778,6 +796,11 @@ function resetCarToRoad(s, keepSpeed) {
   lastSpeedHumpAhead = null;
   lastSpeedHumpCrossing = null;
   speedHumpTracker.reset(); // …nor thud for landing on a fresh crest
+  lastSpeedCamera = null; // …nor stay in some van's sights after the reset
+  lastSpeedCameraAhead = null;
+  lastSpeedCameraFlash = null;
+  speedCameraFlashUntil = 0; // …nor keep flashing the old stretch's readout
+  speedCameraTracker.reset(); // …nor flash for landing in fresh sights
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
   lastWetBrakes = wetBrakeTracker.reset(); // …nor still dripping from the stream left behind
   lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
@@ -1518,6 +1541,31 @@ function simStep(dt) {
         ? lastSpeedHumpAhead.recommendedMps : null);
     if (humpPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, humpPace);
   }
+  // Speed camera vans: the van in whose sights the car sits
+  // (speedCameras.js) — every assist holds that van's signed limit
+  // approaching or in the sights; the manual driver gets the HUD
+  // warning, and an over-limit pass earns the lens flash, the
+  // chirp and the readout below (applied after the step).
+  lastSpeedCamera = computeSpeedCamera({
+    s: carS, seed: road?.seed ?? seed,
+  });
+  lastSpeedCameraAhead = !lastSpeedCamera ? nextSpeedCamera({
+    s: carS, seed: road?.seed ?? seed,
+  }) : null;
+  const speedCameraEvent = speedCameraTracker.update(lastSpeedCamera, vehicle.speed);
+  if (assistMode !== 'off') {
+    const cameraPace = lastSpeedCamera?.limitMps
+      ?? (lastSpeedCameraAhead && lastSpeedCameraAhead.distanceM <= SPEED_CAMERA_ASSIST_M
+        ? lastSpeedCameraAhead.recommendedMps : null);
+    if (cameraPace != null) assistCruiseSpeed = Math.min(assistCruiseSpeed, cameraPace);
+  }
+  if (speedCameraEvent) {
+    speedCameraFlashes += 1;
+    lastSpeedCameraFlash = speedCameraEvent;
+    speedCameraFlashUntil = performance.now() + 4000;
+    speedCameraView.triggerFlash?.(speedCameraEvent.van.id, performance.now() / 1000);
+    audio.cameraChirp?.();
+  }
   // Farm-gate mud: the slick at the car (mud.js) — every assist holds
   // the slick's pace approaching or in it, and the steering assists
   // step their lane clear of a slick that can be stepped around; the
@@ -2083,7 +2131,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || [], fallenTreeView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || [], fallenTreeView.getObstacles?.() || [], speedCameraView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -2487,6 +2535,12 @@ function frame() {
     speedHumpLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain },
   );
+  // Roadside picture: parked camera vans and advance boards for
+  // speed checks in the streamed window (speedCameraView.js).
+  speedCameraView.update(
+    speedCameraLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, location: settings.location, time: performance.now() / 1000 },
+  );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     {
@@ -2853,6 +2907,25 @@ function frame() {
       return `SPEED HUMP · AIM ${aim} ${unit} · OUT ${Math.round(out)}m`;
     }
     return `SPEED HUMP AHEAD · IN ${Math.round(lastSpeedHumpAhead.distanceM)}m`;
+  })() : null);
+  // Speed-camera chip: the van ahead with its distance while
+  // approaching, the limit to aim for while in its sights, and —
+  // for a few seconds after an over-limit pass — the pace that
+  // earned the flash against that van's limit (speedCameras.js).
+  ui.setSpeedCamera?.(started && !paused && (performance.now() < speedCameraFlashUntil && lastSpeedCameraFlash ? true : (lastSpeedCamera || lastSpeedCameraAhead)) ? (() => {
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (performance.now() < speedCameraFlashUntil && lastSpeedCameraFlash) {
+      const mine = Math.round(lastSpeedCameraFlash.speedMps * 3.6 * conv);
+      const lim = Math.round(lastSpeedCameraFlash.limitMps * 3.6 * conv);
+      return `FLASHED · ${mine} IN A ${lim} ZONE`;
+    }
+    const label = speedCameraLabel(settings.location);
+    if (lastSpeedCamera) {
+      const aim = Math.round((lastSpeedCamera.limitMps || 0) * 3.6 * conv);
+      return `${label} · AIM ${aim} ${unit}`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastSpeedCameraAhead.distanceM)}m`;
   })() : null);
   // Sheep-crossing chip: the flock ahead with its distance while
   // approaching, then the call to give room while the file is on the
@@ -3264,6 +3337,9 @@ function frame() {
         cattleGridCrossings, lastCattleGridCrossing,
         speedHump: lastSpeedHump, speedHumpAhead: lastSpeedHumpAhead,
         speedHumpCrossings, lastSpeedHumpCrossing,
+        speedCamera: lastSpeedCamera, speedCameraAhead: lastSpeedCameraAhead,
+        speedCameraFlashes, lastSpeedCameraFlash,
+        speedCameraPassages: speedCameraTracker.passages,
         brakeFade: lastBrakeFade,
         wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,

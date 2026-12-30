@@ -24,6 +24,7 @@ import { cattleGridLayout } from './cattleGrids.js';
 import { sheepCrossingLayout } from './sheepCrossings.js';
 import { dustDevilLayout } from './dustDevils.js';
 import { fallenTreeLayout } from './fallenTrees.js';
+import { speedCameraLayout } from './speedCameras.js';
 import { hitchhikerLayout } from './hitchhikers.js';
 import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -308,6 +309,17 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return hitchhikerLayout(s - pad, s + pad, sd)
       .some((r) => s >= r.s - pad && s <= r.s + pad);
+  }
+
+  // Speed camera vans (speedCameras.js): the parked van and its
+  // advance board own that verge — a clear sightline is the whole
+  // point of the exercise — so random trees, rocks, fences and
+  // houses keep clear rather than screening the van.
+  function inSpeedCamera(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return speedCameraLayout(s - pad, s + pad, sd)
+      .some((v) => s >= v.sAt - pad && s <= v.sAt + pad);
   }
 
   // Bus stops (buses.js): the shelter and its sign own the verge there,
@@ -601,6 +613,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing roots through the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing roots in the shelter
       if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing roots through the fallen trunk
+      if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing screens the camera van
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -627,6 +640,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing sits on the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing sits in the shelter
       if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing sits on the fallen trunk
+      if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing parks on the camera van
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -833,7 +847,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12) || inSpeedCamera(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk / van replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -941,6 +955,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inHitchhiker(centreS, 12)) continue; // nobody builds on the waiting traveller's verge
       if (inBusStop(centreS, 12)) continue; // nobody builds through the shelter
       if (inFallenTree(centreS, 12)) continue; // nobody builds astride the fallen trunk
+      if (inSpeedCamera(centreS, 12)) continue; // nobody builds across the camera van's sightline
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

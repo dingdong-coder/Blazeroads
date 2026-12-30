@@ -2,6 +2,32 @@
 
 ## Latest Changes
 
+- **Speed camera vans**: seeded plain white vans now park nose-out
+  on a verge every couple of kilometres (pale survey shells offworld),
+  signed by an amber `CAMERA VAN` board and each watching a signed
+  40, 50 or 60 km/h stretch — so a long-empty road gains stretches
+  with a pace worth reading and holding instead of only bends at
+  whatever speed you like. Rolling past inside the limit is a quiet
+  pass tallied by the tracker, while an over-limit pass bursts a
+  white flash at the van's lens, sounds a short electronic chirp and
+  shows your pace against the limit for a few seconds (`FLASHED · 62
+  IN A 50 ZONE`) — with no fine and no points, because the flash is
+  the whole punishment under zen rules. The HUD names the next van
+  ahead (`CAMERA VAN AHEAD · IN 210m`) and the limit while in its
+  sights (`CAMERA VAN · AIM 50 km/h`), and Full Autodrive,
+  Autosteer and cruise hold that limit on their own inside the
+  assist envelope. Vans never sit in a tunnel bore, on a bridge
+  deck, through a village or across the rails, and random corridor
+  trees, rocks, fences and houses keep clear of their sightlines.
+  The pure layout, sights window, assist cap and once-per-van
+  flash logic lives in `src/world/speedCameras.js`
+  (`speedCameraLayout`, `computeSpeedCamera`, `nextSpeedCamera`,
+  `speedCameraAssistCap`, `createSpeedCameraTracker`,
+  `speedCameraLabel`) with unit tests, rendered as parked vans with
+  camera pods, beacons and advance boards in
+  `src/world/speedCameraView.js`, kept clear of stray props by
+  `src/world/props.js`, and fed each step in `src/main.js`.
+
 - **Fallen trees**: seeded storm-felled trees now lie across one lane
   every couple of kilometres in wet, windy weather — a splintered
   stump on one verge and its trunk sprawled with branches and crown

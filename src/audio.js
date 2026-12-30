@@ -835,6 +835,31 @@ export function createAudio() {
     } catch (e) { /* param scheduling unavailable headless */ }
   }
 
+  // Speed-camera chirp (speedCameras.js): two short electronic beeps
+  // — the sound of being photographed, not fined. One-shot per flash,
+  // very quiet, safe no-op before unlock() and when muted.
+  function cameraChirp() {
+    if (disposed || !ctx || muted) return;
+    const now = ctx.currentTime;
+    try {
+      for (let i = 0; i < 2; i++) {
+        const t0 = now + i * 0.13;
+        const osc = ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(i === 0 ? 1244 : 1568, t0);
+        const gain = ctx.createGain();
+        const peak = 0.035;
+        gain.gain.setValueAtTime(0, t0);
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+        osc.connect(gain);
+        gain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + 0.1);
+      }
+    } catch (e) { /* param scheduling unavailable headless */ }
+  }
+
   // Sheep baa (sheepCrossings.js): a short nasal bleat when a flock
   // steps out across the road ahead — a sawtooth whose pitch sags
   // while a fast tremolo gates the gain, so it reads as a call rather
@@ -1016,5 +1041,5 @@ export function createAudio() {
     cricketOsc = cricketLfo = cricketGain = rainSrc = rainGain = ambienceGain = null;
   }
 
-  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setWasher, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, baa, setAmbience, dispose };
+  return { unlock, setEngine, setMuted, setVolume, whoosh, setHorn, setWasher, setEmergency, bump, setRumble, setTunnel, setRailCrossing, chime, cameraChirp, baa, setAmbience, dispose };
 }
