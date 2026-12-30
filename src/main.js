@@ -42,6 +42,8 @@ import { computeHail, hailLayout, hailLabel } from './world/hailstorms.js';
 import { createHailstorms } from './world/hailView.js';
 import { createDustDevilTracker, dustDevilLayout, dustDevilLabel, devilRecommendedMps } from './world/dustDevils.js';
 import { createDustDevils } from './world/dustDevilView.js';
+import { computeFallenTree, nextFallenTree, fallenTreeAvoidance, fallenTreeSuitability as computeFallenTreeSuitability, fallenTreeLayout, fallenTreeLabel, fallenTreeRecommendedMps, createFallenTreeTracker } from './world/fallenTrees.js';
+import { createFallenTrees } from './world/fallenTreeView.js';
 import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
 import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
@@ -258,6 +260,10 @@ const hailView = createHailstorms(scene);
 // their advance boards, persisted across world rebuilds like the
 // other views.
 const dustDevilView = createDustDevils(scene);
+// Fallen tree view (fallenTreeView.js over the pure fallenTrees.js
+// layout): amber advance boards, stumps and trunks lying across
+// the tarmac, persisted across world rebuilds like the others.
+const fallenTreeView = createFallenTrees(scene);
 // Scenic viewpoint view (viewpointView.js over the pure viewpoints.js
 // layout): gravel pull-outs with a named sign, bench, picnic table
 // and telescope, persisted across world rebuilds like the other views.
@@ -422,6 +428,19 @@ let lastGravel = null;
 const rockfallTracker = createRockfallTracker();
 let lastRockfall = null;
 let lastRockfallEvent = null;
+// Fallen trees (fallenTrees.js): the seeded trunk at/near the car —
+// the next one ahead caps the assists' pace and feeds the HUD, the
+// avoidance lane steps the steering assists past its tip, a strike
+// at pace fires the tracker once (thud + jolt + shove + speed scrub
+// via the shared bump feedback), and the trunk itself is solid
+// under the prop collision like any roadside timber.
+const fallenTreeTracker = createFallenTreeTracker();
+let lastFallenTree = null;
+let lastFallenTreeAhead = null;
+let lastFallenTreeAvoidance = null;
+let fallenTreeHits = 0;
+let lastFallenTreeHit = null;
+let fallenTreeSuitabilityNow = 1; // this step's scene verdict, read by the view in frame()
 // Road fords (fords.js): the seeded stream crossing at/near the car —
 // its grip cut and water drag fold into the dynamics surface while
 // wading, its current shoves sideways through the same crosswind
@@ -777,6 +796,11 @@ function resetCarToRoad(s, keepSpeed) {
   lastRockfall = null; // …nor keep easing off for a hillside left behind
   lastRockfallEvent = null;
   rockfallTracker.reset(); // …nor thud for a stone that already fell
+  lastFallenTree = null; // …nor keep shoving off a trunk left behind
+  lastFallenTreeAhead = null;
+  lastFallenTreeAvoidance = null;
+  lastFallenTreeHit = null;
+  fallenTreeTracker.reset(); // …nor thud for landing on fresh timber
   lastFord = null; // …nor keep wading a stream left behind on reset
   lastDrift = null; // …nor keep sinking through the old pile
   lastDriftAhead = null;
@@ -1390,6 +1414,23 @@ function simStep(dt) {
       audio.bump?.(0.35 + 0.3 * (fallEvent.severity || 0.5));
     }
   }
+  // Fallen trees: every assist holds the pace past the next trunk
+  // in its band (fallenTrees.js); the steering assists step their
+  // lane past its tip below, and the manual driver gets the HUD
+  // warning, the solid trunk and the strike feedback.
+  fallenTreeSuitabilityNow = computeFallenTreeSuitability({
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  lastFallenTreeAhead = road ? nextFallenTree({
+    s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+    seed: road.seed ?? seed, suitability: fallenTreeSuitabilityNow,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+  }) : null;
+  if (assistMode !== 'off' && lastFallenTreeAhead?.assistActive && lastFallenTreeAhead.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastFallenTreeAhead.recommendedMps);
+  }
   // Road fords: every assist holds the crossing's pace while
   // approaching or wading (fords.js); the manual driver gets the HUD
   // warning, the grip cut/drag below and the current's sideways shove.
@@ -1548,6 +1589,17 @@ function simStep(dt) {
       suitability: oilSuitabilityNow,
     })
     : null;
+  // Fallen trees ahead: the steering assists step their lane past
+  // the next trunk's tip (fallenTrees.js), bracing at the pace
+  // above through a span that leaves no line on the road.
+  lastFallenTreeAvoidance = (assistMode === 'autodrive' || assistMode === 'autosteer') && road
+    ? fallenTreeAvoidance({
+      s: carS, lat: vehicle._lat ?? 0, halfWidth: road.widthAt(carS),
+      speed: vehicle.speed, seed: road.seed ?? seed,
+      vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+      suitability: fallenTreeSuitabilityNow,
+    })
+    : null;
   // Potholes ahead: the steering assists step their lane clear of the
   // next crater in their band (potholes.js finds the line), unless the
   // roadworks lane offset already governs this stretch.
@@ -1595,6 +1647,9 @@ function simStep(dt) {
       : (assistMode === 'autodrive' || assistMode === 'autosteer')
       && lastRoadwork.laneActive && lastRoadwork.laneOffsetM != null
       ? { laneOffset: lastRoadwork.laneOffsetM }
+      // …otherwise past a fallen trunk's tip: timber is solid, so
+      // it outranks every merely slippery surface below.
+      : lastFallenTreeAvoidance ? { laneOffset: lastFallenTreeAvoidance.laneOffsetM }
       // …otherwise a crater ahead steers the assist around it (like the
       // roadworks lane, an explicit lane pauses an overtake attempt).
       : lastPotholeAvoidance ? { laneOffset: lastPotholeAvoidance.laneOffsetM }
@@ -1697,6 +1752,17 @@ function simStep(dt) {
     vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
   }) : null;
   const potholeEvent = potholeTracker.update(lastPothole, vehicle.speed);
+  // Fallen trees: a seeded trunk in the car's band sheds a little
+  // grip and drags while scraping along it; meeting the bark at
+  // pace fires the tracker's once-per-tree event (applied after
+  // the step below, like the pothole strike).
+  lastFallenTree = g.onRoad ? computeFallenTree({
+    s: g.near.s, lat: g.near.lat, halfWidth: g.halfW,
+    speed: vehicle.speed, seed: road?.seed ?? seed,
+    vehicleHalfWidth: (VEHICLE_WIDTHS[settings.vehicle] || 1.95) / 2,
+    suitability: fallenTreeSuitabilityNow,
+  }) : null;
+  const fallenTreeEvent = fallenTreeTracker.update(lastFallenTree, vehicle.speed);
   // Black ice: on cold clear scenes a seeded glazed patch in the wheel
   // tracks sheds a heavy slice of grip at any pace (bridges freeze
   // first, so deck exposure deepens it) while barely dragging at all;
@@ -1787,6 +1853,7 @@ function simStep(dt) {
       * (g.onRoad && lastOil ? 1 - lastOil.gripCut : 1)
       * (g.onRoad && lastCattleGrid ? 1 - lastCattleGrid.gripCut : 1)
       * (g.onRoad && lastSpeedHump ? 1 - lastSpeedHump.gripCut : 1)
+      * (g.onRoad && lastFallenTree ? 1 - lastFallenTree.gripCut : 1)
       * (g.onRoad && lastHail?.inside ? 1 - lastHail.gripCut : 1),
     drag: envSurface.drag + (g.onRoad ? 0 : 0.55) + (inWater ? 0.5 : 0) + RUMBLE_DRAG * rumbleStrength
       + (lastPuddle ? lastPuddle.dragAdd : 0) + (lastPothole ? lastPothole.dragAdd : 0)
@@ -1798,6 +1865,7 @@ function simStep(dt) {
       + (g.onRoad && lastOil ? lastOil.dragAdd : 0)
       + (g.onRoad && lastCattleGrid ? lastCattleGrid.dragAdd : 0)
       + (g.onRoad && lastSpeedHump ? lastSpeedHump.dragAdd : 0)
+      + (g.onRoad && lastFallenTree ? lastFallenTree.dragAdd : 0)
       + (g.onRoad && lastHail?.inside ? lastHail.dragAdd : 0),
     slope: g.slope,
     offroad: !g.onRoad,
@@ -1860,6 +1928,7 @@ function simStep(dt) {
   vehicle._devil = lastDustDevil ? lastDustDevil.pushStrength : 0;
   vehicle._cattleRattle = g2.onRoad && lastCattleGrid ? lastCattleGrid.rattle : 0;
   vehicle._speedHump = g2.onRoad && lastSpeedHump ? lastSpeedHump.strength : 0;
+  vehicle._fallenTree = g2.onRoad && lastFallenTree ? lastFallenTree.strength : 0;
   // The ridge is real ground: lift the grounded car by the hump's
   // profile height at its wheels (speedHumps.js scales the rise by
   // wheelbase), so climbing it is a ride up and over, not a decal.
@@ -1935,6 +2004,33 @@ function simStep(dt) {
     }
   }
 
+  // Fallen-tree strike: meeting the bark at pace (fallenTrees.js
+  // tracker) scrubs speed in proportion to the impact and shoves
+  // the car away from the trunk, with the shared bump thud/jolt/
+  // chip naming the tree. The trunk is solid under the prop
+  // collision below either way, so a square hit is also eased out
+  // to just touching.
+  if (fallenTreeEvent) {
+    const sev = fallenTreeEvent.severity;
+    vehicle.speed -= Math.sign(vehicle.speed) * Math.abs(vehicle.speed) * 0.22 * sev;
+    vehicle.latSpeed = (vehicle.latSpeed || 0) + fallenTreeEvent.pushSide * 1.5 * sev;
+    const sy5 = Math.sin(vehicle.heading), cy5 = Math.cos(vehicle.heading);
+    vehicle.vx = vehicle.speed * -sy5 + vehicle.latSpeed * cy5;
+    vehicle.vz = vehicle.speed * -cy5 + vehicle.latSpeed * -sy5;
+    if (Array.isArray(vehicle.wheels)) {
+      const Rw5 = (VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe).wheelRadius;
+      for (const w of vehicle.wheels) w.omega = vehicle.speed / Rw5;
+    }
+    fallenTreeHits += 1;
+    lastFallenTreeHit = fallenTreeEvent;
+    if (bumpCooldown <= 0) {
+      bumpCooldown = 0.5;
+      pendingBump = { ...fallenTreeEvent, targetX: undefined };
+      lastBump = pendingBump;
+      bumps += 1;
+    }
+  }
+
   // Solid traffic: if the player's box now overlaps a traffic car, ease
   // the car out to just touching and cap/bleed its speed (collision.js)
   // instead of ghosting through. Sound/jolt/chip fire once per frame.
@@ -1987,7 +2083,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || [], fallenTreeView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -2182,6 +2278,7 @@ function frame() {
       : ev.kind === 'pothole' ? 'POTHOLE'
       : ev.kind === 'cattle-grid' ? 'CATTLE GRID'
       : ev.kind === 'speed-hump' ? 'SPEED HUMP'
+      : ev.kind === 'fallentree' ? 'FALLEN TREE'
       : ev.targetX !== undefined ? String(ev.kind || 'prop').toUpperCase() : 'BUMP';
     bumpChipText = relDisplay >= 1
       ? `${bumpName} · ${Math.round(relDisplay)} ${settings.units === 'mph' ? 'mph' : 'km/h'}`
@@ -2276,6 +2373,18 @@ function frame() {
     opacityScale: lastDustDevil?.suitability ?? 0,
     layout: dustDevilLayout(carS - 140, carS + 1100, road?.seed ?? seed),
   });
+
+  // Timber picture: advance boards, stumps and trunks across the
+  // tarmac for fallen trees in the streamed window
+  // (fallenTreeView.js); a scene too calm for falling timber
+  // (suitability under the threshold) hides them entirely.
+  fallenTreeView.update(
+    fallenTreeLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    {
+      road, terrain, location: settings.location, season: settings.season,
+      suitability: fallenTreeSuitabilityNow,
+    },
+  );
 
   // Scenic viewpoints: the tracker watches for a stop on the pad
   // (viewpoints.js). Updated even while paused (dt 0, events
@@ -2678,6 +2787,19 @@ function frame() {
       return `ROCKFALL ZONE · AIM ${aim} ${unit} · CLEAR ${Math.round(lastRockfall.exitDistanceM)}m`;
     }
     return `FALLING ROCKS AHEAD · IN ${Math.round(lastRockfall.distanceM)}m`;
+  })() : null);
+  // Fallen-tree chip: the trunk ahead with its distance while
+  // approaching in the car's band, and the pace to aim for past
+  // it while scraping along the bark (fallenTrees.js).
+  ui.setFallenTree?.(started && !paused && (lastFallenTree || lastFallenTreeAhead) ? (() => {
+    const label = fallenTreeLabel(settings.location);
+    const conv = settings.units === 'mph' ? 0.621371 : 1;
+    const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+    if (lastFallenTree) {
+      const aim = Math.round(fallenTreeRecommendedMps(lastFallenTree.tree?.severity) * 3.6 * conv);
+      return `${label} · AIM ${aim} ${unit}`;
+    }
+    return `${label} AHEAD · IN ${Math.round(lastFallenTreeAhead.distanceM)}m`;
   })() : null);
   // Ford chip: the crossing ahead with its distance while approaching,
   // then the pace to aim for and the metres of water still to wade
@@ -3131,6 +3253,9 @@ function frame() {
         ford: lastFord,
         drift: lastDrift, driftAhead: lastDriftAhead, driftKind: lastDriftKind,
         driftAvoidance: lastDriftAvoidance,
+        fallenTree: lastFallenTree, fallenTreeAhead: lastFallenTreeAhead,
+        fallenTreeAvoidance: lastFallenTreeAvoidance,
+        fallenTreeHits, lastFallenTreeHit,
         rockfall: lastRockfall, rockfallEvent: lastRockfallEvent,
         rockfallFalls: rockfallTracker.falls,
         pothole: lastPothole, potholeHits, lastPotholeHit,

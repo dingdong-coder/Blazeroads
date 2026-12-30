@@ -37,6 +37,17 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Fallen trees** — seeded storm-felled trees lie across one lane
+  every couple of kilometres in wet, windy weather (fallen trunks
+  offworld): a splintered stump, the trunk sprawled branch-first
+  across the tarmac, and an amber advance board. Swing wide past
+  the tip (the assists do it on their own at the pace the HUD
+  names), squeeze past the root verge, or clip the bark for a thud,
+  a shove and a scrub of speed — the trunk is solid. Clear summer
+  middays fell no timber. Pure logic (`fallenTreeSuitability`,
+  `fallenTreeLayout`, `computeFallenTree`, `fallenTreeAvoidance`,
+  `createFallenTreeTracker`) in `src/world/fallenTrees.js` with
+  unit tests, rendered in `src/world/fallenTreeView.js`.
 - **Dust devils** — seeded whirlwinds now spin up on verges in clear,
   hot weather (pale dust spirals offworld): an amber `DUST DEVIL`
   board, then a translucent funnel of orbiting dust wanders out

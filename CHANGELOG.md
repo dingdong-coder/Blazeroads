@@ -2,6 +2,31 @@
 
 ## Latest Changes
 
+- **Fallen trees**: seeded storm-felled trees now lie across one lane
+  every couple of kilometres in wet, windy weather — a splintered
+  stump on one verge and its trunk sprawled with branches and crown
+  across most of the tarmac, signed by an amber `FALLEN TREE` board
+  (`FALLEN TRUNK` offworld) — so a long drive gains timber to read
+  ahead and aim around instead of only bends and surfaces to get
+  through. The HUD names the next trunk in your band (`FALLEN TREE
+  AHEAD · IN 210m`) and the pace to aim for past it, every assist
+  holds that pace and steps its lane clear past the tip on its own
+  (bracing only when a trunk spans the whole road), and the trunk
+  itself is solid under the wheels, so clipping the bark at pace
+  thuds, jolts, shoves the car away from the timber and scrubs speed
+  while a slow pass past the root verge is a non-event. Cloudy wet
+  autumn and winter days fell the most timber, a clear summer midday
+  fells none, and trees never lie in a tunnel bore, on a bridge
+  deck, through a village or across the rails. The pure suitability,
+  layout, segment-endpoint, strike and avoidance logic lives in
+  `src/world/fallenTrees.js` (`fallenTreeSuitability`,
+  `fallenTreeLayout`, `fallenTreeEndpoints`, `computeFallenTree`,
+  `nextFallenTree`, `fallenTreeAvoidance`,
+  `createFallenTreeTracker`) with unit tests, rendered as boards,
+  stumps, trunks, branches and crowns in
+  `src/world/fallenTreeView.js`, kept clear of stray random trees,
+  rocks, fences and houses by `src/world/props.js`, and fed each
+  step in `src/main.js`.
 - **Dust devils**: seeded whirlwinds now spin up on verges in clear,
   hot weather — a translucent funnel of orbiting dust (a pale dust
   spiral offworld) signed by an amber `DUST DEVIL` board, tall enough

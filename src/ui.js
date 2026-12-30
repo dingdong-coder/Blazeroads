@@ -134,6 +134,7 @@ export function createUI(callbacks) {
   const blackIceBadge = byId('blackice-badge');
   const gravelBadge = byId('gravel-badge');
   const rockfallBadge = byId('rockfall-badge');
+  const fallenTreeBadge = byId('fallentree-badge');
   const fordBadge = byId('ford-badge');
   const driftBadge = byId('drift-badge');
   const brakesBadge = byId('brakes-badge');
@@ -196,6 +197,7 @@ export function createUI(callbacks) {
     setBlackIce,
     setGravel,
     setRockfall,
+    setFallenTree,
     setFord,
     setDrift,
     setCattleGrid,
@@ -882,6 +884,25 @@ export function createUI(callbacks) {
       lastRockfallText = t;
     }
     rockfallBadge.hidden = false;
+  }
+
+  // Fallen-tree indicator: main shows the trunk ahead with its
+  // distance while approaching, and the pace to aim for past it
+  // (fallenTrees.js). Guarded writes, like setRockfall.
+  let lastFallenTreeText = null;
+  function setFallenTree(text) {
+    if (!fallenTreeBadge) return;
+    if (text == null || text === '') {
+      if (!fallenTreeBadge.hidden) fallenTreeBadge.hidden = true;
+      lastFallenTreeText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastFallenTreeText) {
+      fallenTreeBadge.textContent = t;
+      lastFallenTreeText = t;
+    }
+    fallenTreeBadge.hidden = false;
   }
 
   // Ford indicator: main shows the crossing ahead with its distance

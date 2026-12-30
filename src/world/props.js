@@ -23,6 +23,7 @@ import { driftLayout } from './drifts.js';
 import { cattleGridLayout } from './cattleGrids.js';
 import { sheepCrossingLayout } from './sheepCrossings.js';
 import { dustDevilLayout } from './dustDevils.js';
+import { fallenTreeLayout } from './fallenTrees.js';
 import { hitchhikerLayout } from './hitchhikers.js';
 import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -285,6 +286,17 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
     const sd = road.seed ?? seedValue;
     return dustDevilLayout(s - pad, s + pad, sd)
       .some((d) => s >= d.sCross - pad && s <= d.sCross + pad);
+  }
+
+  // Fallen trees (fallenTrees.js): the trunk owns the crossing —
+  // root on one verge, tip across the tarmac — so random corridor
+  // trees, rocks, fences and houses keep clear rather than rooting
+  // through the timber or building astride it.
+  function inFallenTree(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return fallenTreeLayout(s - pad, s + pad, sd)
+      .some((t) => s >= t.sCross - pad && s <= t.sCross + pad);
   }
 
   // Hitchhikers (hitchhikers.js): the traveller owns that stretch of
@@ -588,6 +600,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inDustDevil(near.s, 4)) continue; // nothing roots in the funnel's verge
       if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing roots through the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing roots in the shelter
+      if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing roots through the fallen trunk
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -613,6 +626,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inDustDevil(near.s, 4)) continue; // nothing sits in the funnel's verge
       if (near.dist < near.width + 16 && inHitchhiker(near.s, 4)) continue; // nothing sits on the waiting traveller
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing sits in the shelter
+      if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing sits on the fallen trunk
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -819,7 +833,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -926,6 +940,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inDustDevil(centreS, 12)) continue; // nobody builds through the funnel's verge
       if (inHitchhiker(centreS, 12)) continue; // nobody builds on the waiting traveller's verge
       if (inBusStop(centreS, 12)) continue; // nobody builds through the shelter
+      if (inFallenTree(centreS, 12)) continue; // nobody builds astride the fallen trunk
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;
