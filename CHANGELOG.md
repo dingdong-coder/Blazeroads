@@ -2,6 +2,36 @@
 
 ## Latest Changes
 
+- **Broken-down cars**: seeded stranded cars now pull onto the
+  right-hand verge every couple of kilometres with the bonnet up,
+  hazards blinking, a warning triangle set out on the edge line
+  behind them and a hi-vis driver waiting on the road side — a
+  flat tyre, a dead battery, an overheated engine or an empty tank
+  in the hills (a drained cell, a cracked manifold, lost coolant
+  or an empty tank offworld) — so a long drive gains someone worth
+  stopping for instead of only places to drive through and weather
+  to get through. An amber `BROKEN DOWN` advance board signs the
+  approach, the HUD names the car, its cause and the passing pace
+  it asks for (`BROKEN-DOWN CAR AHEAD · FLAT TYRE · AIM 30 km/h ·
+  IN 210m`), and pulling to a stop beside the car in your own lane
+  and sitting a moment helps them once — jump leads found, a spare
+  fitted — with a grateful wave, a soft chime and a `HELPED`
+  readout while the bonnet comes down and the hazards settle dark,
+  where a flat tyre shows its squashed wheel the whole time. Every
+  assist eases to the car's 30 or 40 km/h passing pace on approach
+  and settles to the stop beside it on its own, a car driven
+  straight past simply watches you go with nothing to fail, and
+  stranded cars never sit in a tunnel bore, on a bridge deck,
+  through a village, across the rails or on a viewpoint pad. The
+  pure layout, cause, passing pace and once-per-car help logic
+  lives in `src/world/breakdowns.js` (`breakdownLayout`,
+  `createBreakdownTracker`, `breakdownLabel`,
+  `breakdownCauseLabel`) with unit tests, rendered as bonnet-up
+  cars with blinking hazards, warning triangles, advance boards
+  and waiting drivers in `src/world/breakdownView.js`, kept clear
+  of stray random trees, rocks, fences and houses by
+  `src/world/props.js`, and fed each step in `src/main.js`.
+
 - **Speed camera vans**: seeded plain white vans now park nose-out
   on a verge every couple of kilometres (pale survey shells offworld),
   signed by an amber `CAMERA VAN` board and each watching a signed

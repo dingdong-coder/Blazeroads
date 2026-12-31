@@ -25,6 +25,7 @@ import { sheepCrossingLayout } from './sheepCrossings.js';
 import { dustDevilLayout } from './dustDevils.js';
 import { fallenTreeLayout } from './fallenTrees.js';
 import { speedCameraLayout } from './speedCameras.js';
+import { breakdownLayout } from './breakdowns.js';
 import { hitchhikerLayout } from './hitchhikers.js';
 import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -322,6 +323,17 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       .some((v) => s >= v.sAt - pad && s <= v.sAt + pad);
   }
 
+  // Broken-down cars (breakdowns.js): the stranded car, its warning
+  // triangle and its driver own that verge — a bonnet-up car is
+  // already in enough trouble without a tree through it — so random
+  // corridor trees, rocks, fences and houses keep clear.
+  function inBreakdown(s, pad = 16) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return breakdownLayout(s - pad, s + pad, sd)
+      .some((c) => s >= c.sAt - pad && s <= c.sAt + pad);
+  }
+
   // Bus stops (buses.js): the shelter and its sign own the verge there,
   // so random trees, rocks, fences and houses keep clear rather than
   // rooting through the timetable's stop.
@@ -614,6 +626,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing roots in the shelter
       if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing roots through the fallen trunk
       if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing screens the camera van
+      if (near.dist < near.width + 16 && inBreakdown(near.s, 4)) continue; // nothing roots through the stranded car
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -641,6 +654,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inBusStop(near.s, 4)) continue; // nothing sits in the shelter
       if (near.dist < near.width + 16 && inFallenTree(near.s, 4)) continue; // nothing sits on the fallen trunk
       if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing parks on the camera van
+      if (near.dist < near.width + 16 && inBreakdown(near.s, 4)) continue; // nothing sits on the stranded car
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -847,7 +861,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12) || inSpeedCamera(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk / van replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12) || inSpeedCamera(s, 12) || inBreakdown(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk / van / stranded car replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -956,6 +970,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inBusStop(centreS, 12)) continue; // nobody builds through the shelter
       if (inFallenTree(centreS, 12)) continue; // nobody builds astride the fallen trunk
       if (inSpeedCamera(centreS, 12)) continue; // nobody builds across the camera van's sightline
+      if (inBreakdown(centreS, 12)) continue; // nobody builds through the stranded car's verge
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

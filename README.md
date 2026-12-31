@@ -37,6 +37,18 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Broken-down cars** — a seeded stranded car pulls onto the
+  right verge every couple of kilometres with its bonnet up,
+  hazards blinking, a warning triangle out behind it and a
+  hi-vis driver waiting (a flat tyre, dead battery, overheated
+  engine or empty tank; drained cells offworld): ease to the
+  pace the HUD names past the triangle, or pull over and stop
+  beside it in your own lane to help — wave, chime, bonnet down,
+  hazards dark — while every assist makes the stop on its own
+  and driving past costs nothing. Pure logic
+  (`breakdownLayout`, `createBreakdownTracker`,
+  `breakdownCauseLabel`) in `src/world/breakdowns.js` with unit
+  tests, rendered in `src/world/breakdownView.js`.
 - **Fallen trees** — seeded storm-felled trees lie across one lane
   every couple of kilometres in wet, windy weather (fallen trunks
   offworld): a splintered stump, the trunk sprawled branch-first

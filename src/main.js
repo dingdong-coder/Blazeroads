@@ -68,6 +68,8 @@ import { computeSpeedHump, speedHumpLayout, nextSpeedHump, createSpeedHumpTracke
 import { createSpeedHumps } from './world/speedHumpView.js';
 import { computeSpeedCamera, speedCameraLayout, nextSpeedCamera, speedCameraLabel, createSpeedCameraTracker, SPEED_CAMERA_ASSIST_M } from './world/speedCameras.js';
 import { createSpeedCameras } from './world/speedCameraView.js';
+import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
+import { createBreakdowns } from './world/breakdownView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
 import { createSheepCrossings } from './world/sheepView.js';
 import { createHitchhikerTracker, hitchhikerLayout, hitchhikerLabel, riderName, destinationName } from './world/hitchhikers.js';
@@ -317,6 +319,11 @@ const speedHumpView = createSpeedHumps(scene);
 // camera pod aimed across the lane, persisted across world
 // rebuilds like the other views; triggerFlash bursts the lens.
 const speedCameraView = createSpeedCameras(scene);
+// Broken-down car view (breakdownView.js over the pure breakdowns.js
+// layout): bonnet-up cars on the right verge with hazards blinking,
+// a warning triangle and a hi-vis driver, persisted across world
+// rebuilds like the other views; helped cars go dark with bonnets down.
+const breakdownView = createBreakdowns(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -369,6 +376,7 @@ function buildWorld() {
   journeyTracker.reset(seed); // a new drive re-names its places from its seed
   sheepTracker.reset(); // …and re-gathers its flocks on their verges (stale files never follow a new seed)
   hitchhikerTracker.reset(); hitchChipTimer = 0; hitchChipText = null; // …and no passenger from the old road rides the new seed
+  breakdownTracker.reset(); breakdownChipTimer = 0; breakdownChipText = null; lastBreakdown = null; // …and no stranded car from the old road keeps its bonnet up on the new one
   dustDevilTracker.reset(); // …and re-gathers its funnels on their verges (stale whirlwinds never follow a new seed)
   recreateWildlifeTracker(); // …and re-seeds its herds (biome may have changed)
   speedZoneTracker.reset(road.seed); // …and re-plants its speed-check stretches (road.seed: the same seed the view + assists lay out from)
@@ -504,6 +512,16 @@ let lastSpeedCameraAhead = null;
 let speedCameraFlashes = 0;
 let lastSpeedCameraFlash = null;
 let speedCameraFlashUntil = 0; // performance.now() deadline for the flashed readout
+// Broken-down cars (breakdowns.js): the seeded stranded car on the
+// right verge — hazards, bonnet up, driver waiting. The tracker
+// snapshot drives the pooled view (helped cars settle), the HUD chip,
+// a grateful chime when the stop beside them lands, and the assists'
+// crawl-and-settle pace past the triangle.
+const breakdownTracker = createBreakdownTracker();
+let lastBreakdown = null;
+let lastBreakdownEvent = null;
+let breakdownChipTimer = 0;
+let breakdownChipText = null;
 // Sheep crossings (sheepCrossings.js): the seeded flock at/near the
 // car — waiting on its verge, then ambling across in a file as the
 // car draws up. The tracker snapshot drives the pooled flock view,
@@ -801,6 +819,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastSpeedCameraFlash = null;
   speedCameraFlashUntil = 0; // …nor keep flashing the old stretch's readout
   speedCameraTracker.reset(); // …nor flash for landing in fresh sights
+  lastBreakdown = null; // …nor keep easing for the stranded car left behind
+  breakdownChipTimer = 0; // …nor keep the grateful readout from the old road
+  breakdownChipText = null;
+  breakdownTracker.reset(); // …nor credit a help-stop landed on from the teleport
   lastBrakeFade = brakeFadeTracker.reset(); // …nor arrive back on the road with the old road's cooked discs
   lastWetBrakes = wetBrakeTracker.reset(); // …nor still dripping from the stream left behind
   lastDazzle = dazzleTracker.reset(); // …nor keep seeing spots from a car the teleport left behind
@@ -1398,6 +1420,29 @@ function simStep(dt) {
   }
   if (assistMode !== 'off' && lastHitch?.mustWait && lastHitch.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastHitch.stopSpeedMps);
+  }
+  // Broken-down cars: the seeded stranded car on the right verge
+  // (breakdowns.js) — every assist eases to its passing pace on
+  // approach and settles to a stop beside the bonnet-up car on its
+  // own; a stop held beside them in your own lane fires the grateful
+  // wave and chime once. Rolling past slowly is still fine.
+  lastBreakdown = breakdownTracker.update({
+    s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed, dt,
+    halfWidthM: road ? road.widthAt(carS) : null,
+    speedMps: vehicle.speed,
+  });
+  if (lastBreakdown?.event) {
+    lastBreakdownEvent = lastBreakdown.event;
+    audio.chime?.(true);
+    const cause = breakdownCauseLabel(lastBreakdown.event.breakdown, settings.location);
+    breakdownChipText = `${breakdownLabel(settings.location)} · ${cause} · HELPED`;
+    breakdownChipTimer = 3.5;
+  }
+  if (assistMode !== 'off' && lastBreakdown?.assistActive && lastBreakdown.recommendedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastBreakdown.recommendedMps);
+  }
+  if (assistMode !== 'off' && lastBreakdown?.mustWait && lastBreakdown.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastBreakdown.stopSpeedMps);
   }
   // Loose gravel stretches: every assist holds the stretch's own pace
   // while approaching or on the loose stone (gravel.js); the manual
@@ -2131,7 +2176,7 @@ function simStep(dt) {
         length: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
         width: VEHICLE_WIDTHS[settings.vehicle] || 1.85,
       },
-      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || [], fallenTreeView.getObstacles?.() || [], speedCameraView.getObstacles?.() || []),
+      (props?.getObstacles?.() || []).concat(roadworkView.getObstacles?.() || [], landmarkView.getObstacles?.() || [], villageView.getObstacles?.() || [], rockfallView.getObstacles?.() || [], fallenTreeView.getObstacles?.() || [], speedCameraView.getObstacles?.() || [], breakdownView.getObstacles?.() || []),
     );
     if (hit) {
       vehicle.x = hit.targetX;
@@ -2291,6 +2336,7 @@ function frame() {
     aboardRider: lastHitch?.aboard ? lastHitch.rider : null,
   });
   if (hitchChipTimer > 0) hitchChipTimer -= dt;
+  if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
@@ -2540,6 +2586,16 @@ function frame() {
   speedCameraView.update(
     speedCameraLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, location: settings.location, time: performance.now() / 1000 },
+  );
+  // Roadside picture: stranded cars with bonnets up and hazards
+  // blinking in the streamed window (breakdownView.js); helped ones
+  // settle dark with their bonnets down, per the tracker (breakdowns.js).
+  breakdownView.update(
+    breakdownLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    {
+      road, terrain, location: settings.location, time: performance.now() / 1000,
+      helpedIds: breakdownTracker.helpedIds?.() || [],
+    },
   );
   villageView.update(
     villageLayout(carS - 140, carS + 1100, road?.seed ?? seed),
@@ -2965,6 +3021,25 @@ function frame() {
     }
     return null;
   })() : null);
+  // Broken-down-car chip: the stranded car ahead with its cause and
+  // distance while approaching, and the pull-over-to-stop call beside
+  // the bonnet-up car (breakdowns.js); a fresh helped readout holds
+  // for a few seconds after the stop that lands it.
+  ui.setBreakdown?.(started && !paused && (breakdownChipTimer > 0 || lastBreakdown?.breakdown) ? (() => {
+    if (breakdownChipTimer > 0 && breakdownChipText) return breakdownChipText;
+    if (!lastBreakdown?.breakdown) return null;
+    const car = lastBreakdown.breakdown;
+    const label = breakdownLabel(settings.location).toUpperCase();
+    const cause = breakdownCauseLabel(car, settings.location).toUpperCase();
+    if (lastBreakdown.phase === 'beside') return `${label} · ${cause} · PULL OVER AND STOP`;
+    if (lastBreakdown.distanceM > 0 && lastBreakdown.distanceM <= 420) {
+      const conv = settings.units === 'mph' ? 0.621371 : 1;
+      const unit = settings.units === 'mph' ? 'mph' : 'km/h';
+      const aim = Math.round((car.recommendedMps || 0) * 3.6 * conv);
+      return `${label} AHEAD · ${cause} · AIM ${aim} ${unit} · IN ${Math.round(lastBreakdown.distanceM)}m`;
+    }
+    return null;
+  })() : null);
   ui.setJourney?.(started && !paused && journeyChipTimer > 0 ? journeyChipText : null);
   // Cyclist chip: the next rider ahead on the verge with their pace,
   // so the slowest leader on the road is read in time to give room
@@ -3380,6 +3455,8 @@ function frame() {
         sheepCrossingsCompleted: sheepTracker.crossingsCompleted,
         hitchhiker: lastHitch, hitchhikerEvent: lastHitchEvent,
         hitchhikerRidesCompleted: hitchhikerTracker.ridesCompleted,
+        breakdown: lastBreakdown, breakdownEvent: lastBreakdownEvent,
+        breakdownsHelped: breakdownTracker.helpedCount,
         railBarrier: lastRailCrossing?.barrier ?? 0,
         railClockS,
         viewpointsVisited: viewpointTracker.visited,

@@ -150,6 +150,7 @@ export function createUI(callbacks) {
   const mudBadge = byId('mud-badge');
   const oilBadge = byId('oil-badge');
   const hitchhikerBadge = byId('hitchhiker-badge');
+  const breakdownBadge = byId('breakdown-badge');
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
@@ -208,6 +209,7 @@ export function createUI(callbacks) {
     setMud,
     setOil,
     setHitchhiker,
+    setBreakdown,
     setCyclist,
     setEmergency,
     setBus,
@@ -1081,6 +1083,26 @@ export function createUI(callbacks) {
       lastHitchhikerText = t;
     }
     hitchhikerBadge.hidden = false;
+  }
+
+  // Broken-down-car indicator: main names the stranded car ahead with
+  // its cause and passing pace, calls the pull-over stop beside the
+  // bonnet-up car, and holds the helped readout after the stop lands
+  // (breakdowns.js). Guarded writes, like setHitchhiker.
+  let lastBreakdownText = null;
+  function setBreakdown(text) {
+    if (!breakdownBadge) return;
+    if (text == null || text === '') {
+      if (!breakdownBadge.hidden) breakdownBadge.hidden = true;
+      lastBreakdownText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBreakdownText) {
+      breakdownBadge.textContent = t;
+      lastBreakdownText = t;
+    }
+    breakdownBadge.hidden = false;
   }
 
   // Cyclist indicator: main names the next rider ahead with its pace

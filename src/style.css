@@ -599,6 +599,17 @@ kbd {
   display: none;
 }
 
+.breakdown-badge {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.breakdown-badge[hidden] {
+  display: none;
+}
+
 .sheep-badge {
   background: rgba(220, 38, 38, 0.14);
   border-color: rgba(248, 113, 113, 0.55);
