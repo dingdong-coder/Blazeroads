@@ -154,6 +154,7 @@ export function createUI(callbacks) {
   const cyclistBadge = byId('cyclist-badge');
   const emergencyBadge = byId('emergency-badge');
   const busBadge = byId('bus-badge');
+  const gearboxBadge = byId('gearbox-badge');
   const horseBadge = byId('horse-badge');
   const dazzleBadge = byId('dazzle-badge');
   const dazzleWash = byId('oncoming-dazzle');
@@ -213,6 +214,7 @@ export function createUI(callbacks) {
     setCyclist,
     setEmergency,
     setBus,
+    setGearbox,
     setHorse,
     setBrakes,
     setTyres,
@@ -658,7 +660,10 @@ export function createUI(callbacks) {
       rpmFill.style.width = `${rpmPct}%`;
     }
     const g = t.gear;
-    const gearText = g === -1 ? 'R' : g === 0 ? 'N' : String(Math.max(1, Math.min(9, g || 1)));
+    // Manual gearbox: an M prefix (M3) so the held gear reads apart
+    // from an automatic one at a glance (manualGearbox.js).
+    const gearText = g === -1 ? 'R' : g === 0 ? 'N'
+      : `${t.manual ? 'M' : ''}${Math.max(1, Math.min(9, g || 1))}`;
     if (gearVal && gearText !== lastGearText) {
       lastGearText = gearText;
       gearVal.textContent = gearText;
@@ -1710,6 +1715,25 @@ export function createUI(callbacks) {
       lastBeamText = t;
     }
     beamBadge.hidden = false;
+  }
+
+  // Manual-gearbox notice: main names the held gear while manual
+  // shifting is selected (and says when an assist is driving the box
+  // instead). Guarded writes, like setBeam.
+  let lastGearboxText = null;
+  function setGearbox(text) {
+    if (!gearboxBadge) return;
+    if (text == null || text === '') {
+      if (!gearboxBadge.hidden) gearboxBadge.hidden = true;
+      lastGearboxText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastGearboxText) {
+      gearboxBadge.textContent = t;
+      lastGearboxText = t;
+    }
+    gearboxBadge.hidden = false;
   }
 
   // Landmark notice: main shows the named silhouette on the horizon

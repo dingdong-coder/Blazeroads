@@ -920,6 +920,17 @@ kbd {
   display: none;
 }
 
+.gearbox-badge {
+  background: rgba(251, 146, 60, 0.16);
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fdba74;
+  font-weight: 700;
+}
+
+.gearbox-badge[hidden] {
+  display: none;
+}
+
 .landmark-badge {
   background: rgba(45, 212, 191, 0.16);
   border-color: rgba(45, 212, 191, 0.55);

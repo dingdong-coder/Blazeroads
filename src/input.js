@@ -30,6 +30,9 @@ const DISCRETE_ACTIONS = {
   KeyI: 'cruiseUp',
   KeyK: 'cruiseDown',
   KeyV: 'lockSteering',
+  KeyL: 'gearbox', // manual gearbox on/off (manualGearbox.js)
+  KeyZ: 'gearDown', // sequential downshift (left of X, like a shifter flick)
+  KeyX: 'gearUp',
 };
 
 const HELD_CODES = new Set([
@@ -55,6 +58,8 @@ const PAD_EDGE_ACTIONS = {
   5: 'cruiseUp', // RB
   9: 'pause', // Start
   10: 'headlights', // L3: cycle off → dipped → main (headlightBeam.js)
+  12: 'gearUp', // D-pad up (manual gearbox upshift)
+  13: 'gearDown', // D-pad down (manual gearbox downshift)
 };
 
 function clamp(v, lo, hi) {
@@ -405,6 +410,23 @@ export function createInput() {
     for (const [key, elOrList] of buttonGroups) {
       for (const el of asArray(elOrList)) {
         if (!isRangeInput(el)) attachButton(el, key);
+      }
+    }
+    // Manual-gearbox buttons (optional extras): each tap is an edge
+    // action, like a keyboard press, rather than a held pedal flag.
+    const edgeButtons = [
+      ['gearbox', els.gearbox],
+      ['gearDown', els.gearDown],
+      ['gearUp', els.gearUp],
+    ];
+    for (const [action, elOrList] of edgeButtons) {
+      for (const el of asArray(elOrList)) {
+        if (!isRangeInput(el)) {
+          addButtonListener(el, 'pointerdown', (e) => {
+            emit(action);
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          });
+        }
       }
     }
   }

@@ -26,6 +26,7 @@ npm run build      # production build into dist/
 | Drag mouse / wheel | Free-look / zoom (chase cam) |
 | `F` / `G` | Autodrive on-off / cycle assist (Autodrive · Autosteer · Autospeed) |
 | `J` + `I`/`K` | Cruise control + speed |
+| `L` + `Z`/`X` | Manual gearbox on/off + shift down/up (gamepad D-pad ↑↓, touch Gear ±) |
 | `H` | Headlights |
 | `N` (hold) | Horn — traffic ahead reacts |
 | `Q` / `E` | Previous / next scene (season × time × weather) |
@@ -110,6 +111,15 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
   own; a motorbike carries nobody. Pure logic (`hitchhikerLayout`,
   `createHitchhikerTracker`) in `src/world/hitchhikers.js` with unit
   tests.
+- **Manual gearbox** — press `L` to take the gearbox yourself: the
+  gear in hand is held (first gear for a crawl included) until you
+  shift it with `Z`/`X`, gamepad D-pad, or the touch Gear buttons,
+  with an `M`-prefixed gear readout and a held-gear HUD chip. A
+  downshift that would buzz the engine past its redline is denied
+  rather than punished, and any driving assist keeps the box
+  automatic underneath, resuming your held gear when switched off.
+  Pure logic (`createManualGearboxTracker`, `rpmInGear`) in
+  `src/vehicle/manualGearbox.js` with unit tests.
 - **Endless seeded world** — road, terrain, fences, trees, rocks, houses and
   traffic all generate ahead of you from one seed. The seed code (e.g.
   `H2-0d83261b`) and settings live in the URL hash, so a link reproduces a drive.

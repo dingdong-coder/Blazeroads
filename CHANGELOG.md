@@ -2,6 +2,25 @@
 
 ## Latest Changes
 
+- **Manual gearbox**: pressing `L` now hands the gearbox to the
+  driver instead of letting it shift itself — the gear in hand is
+  held under power (first gear included, so a crawl, a gravel
+  climb or a dawn getaway no longer has the box hunting between
+  ratios), `Z`/`X` (gamepad D-pad, or the touch Gear −/+ buttons)
+  step it down and up one gear at a time, and the dash gear readout
+  gains an `M` prefix (M3) with a HUD chip naming the held gear so
+  the choice reads at a glance. A downshift that would spin the
+  engine past its redline is simply denied (`DOWNSHIFT DENIED ·
+  OVER-REV`) with the car staying in the gear it is in, reverse
+  still engages from rest exactly as before, and any driving
+  assist keeps the box automatic underneath — the held gear is
+  preserved and resumes the moment the assist is switched off.
+  The pure mode, shift-guard and assist-occlusion logic lives in
+  `src/vehicle/manualGearbox.js` (`createManualGearboxTracker`,
+  `clampGear`, `rpmInGear`) with unit tests, the held-gear shifting
+  itself in `src/vehicle/dynamics.js`, and the inputs in
+  `src/input.js`, `src/ui.js` and `src/main.js`.
+
 - **Broken-down cars**: seeded stranded cars now pull onto the
   right-hand verge every couple of kilometres with the bonnet up,
   hazards blinking, a warning triangle set out on the edge line

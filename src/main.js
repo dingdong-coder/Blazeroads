@@ -75,6 +75,7 @@ import { createSheepCrossings } from './world/sheepView.js';
 import { createHitchhikerTracker, hitchhikerLayout, hitchhikerLabel, riderName, destinationName } from './world/hitchhikers.js';
 import { createHitchhikers } from './world/hitchhikerView.js';
 import { createBeamTracker, nextBeamMode } from './vehicle/headlightBeam.js';
+import { createManualGearboxTracker } from './vehicle/manualGearbox.js';
 import { createBrakeFadeTracker, brakeFadeAssistCap } from './vehicle/brakeFade.js';
 import { createWetBrakeTracker, wetBrakeAssistCap } from './vehicle/wetBrakes.js';
 import { createTyreTempTracker, ambientTyreTemp, tyreAssistCap } from './vehicle/tyreTemp.js';
@@ -908,6 +909,7 @@ ui.setHUDVisible?.(true); // unhide #hud (starts hidden in HTML); CSS gates on i
 input.attachTouch?.({
   steer: $('touch-steer'), throttle: $('touch-throttle'),
   boost: $('touch-boost'), handbrake: $('touch-handbrake'), horn: $('touch-horn'), washer: $('touch-washer'),
+  gearbox: $('touch-gearbox'), gearDown: $('touch-geardown'), gearUp: $('touch-gearup'),
 });
 if (input.onAction !== undefined) input.onAction = onAction;
 ui.onSetting = onSetting;
@@ -927,6 +929,13 @@ let appliedBeamKey = '';
 let beamChipTimer = 0;
 let beamChipText = null;
 const beamTracker = createBeamTracker();
+// Manual gearbox (manualGearbox.js): L toggles between the automatic
+// box and a held gear the driver shifts with Z/X; the tracker guards
+// over-rev downshifts and yields to any driving assist.
+const gearboxTracker = createManualGearboxTracker();
+let gearboxChipTimer = 0;
+let gearboxChipText = null;
+let lastGearbox = null;
 let assistMode = 'off'; // off | autodrive | autosteer | autospeed
 let cruiseSpeed = 23;
 let lockSteering = false;
@@ -1002,6 +1011,26 @@ function beamChipFor(res) {
   return 'DIPPED BEAM';
 }
 
+function vehicleSpec() {
+  return VEHICLE_SPECS[settings.vehicle] || VEHICLE_SPECS.coupe;
+}
+function gearboxChip(text) {
+  gearboxChipText = text;
+  gearboxChipTimer = 2.2;
+}
+function shiftGearbox(delta) {
+  const spec = vehicleSpec();
+  const res = gearboxTracker.shift(delta, {
+    currentGear: vehicle.gear ?? 1, gearCount: spec.gears.length,
+    speedMps: vehicle.speed, gears: spec.gears, wheelRadius: spec.wheelRadius,
+    redline: spec.redline,
+  });
+  if (res.reason === 'over-rev') gearboxChip('DOWNSHIFT DENIED · OVER-REV');
+  else if (res.reason === 'top') gearboxChip('TOP GEAR');
+  else if (res.reason === 'bottom') gearboxChip('FIRST GEAR');
+  else if (res.shifted) gearboxChip(`MANUAL GEARBOX · GEAR ${res.gear}`);
+}
+
 function onAction(action) {
   if (!started && action !== 'pause') return;
   switch (action) {
@@ -1040,6 +1069,15 @@ function onAction(action) {
       ui.setHUDVisible?.(hudVisible);
       break;
     case 'lockSteering': lockSteering = !lockSteering; break;
+    case 'gearbox': {
+      const mode = gearboxTracker.toggle(vehicle.gear ?? 1, vehicleSpec().gears.length);
+      gearboxChip(mode === 'manual'
+        ? `MANUAL GEARBOX · GEAR ${gearboxTracker.requestedGear} — Z/X TO SHIFT`
+        : 'AUTOMATIC GEARBOX');
+      break;
+    }
+    case 'gearDown': shiftGearbox(-1); break;
+    case 'gearUp': shiftGearbox(1); break;
     case 'mute':
       muted = !muted;
       audio.setMuted?.(muted);
@@ -1997,7 +2035,21 @@ function simStep(dt) {
     precipitation: envSurface.precipitation,
   });
   const effectiveBrake = brake * lastBrakeFade.factor * lastWetBrakes.factor;
-  stepVehicle(vehicle, { throttle, brake: effectiveBrake, steer, boost, handbrake }, dt, surface);
+  // Manual gearbox (manualGearbox.js): resolve the held gear for this
+  // step — an active assist keeps the box automatic underneath, and
+  // an over-rev downshift request is held at the gear in hand.
+  {
+    const spec = vehicleSpec();
+    lastGearbox = gearboxTracker.resolve({
+      currentGear: vehicle.gear ?? 1, gearCount: spec.gears.length,
+      speedMps: vehicle.speed, gears: spec.gears, wheelRadius: spec.wheelRadius,
+      redline: spec.redline, assistActive: assistMode !== 'off',
+    });
+  }
+  stepVehicle(vehicle, {
+    throttle, brake: effectiveBrake, steer, boost, handbrake,
+    gearMode: lastGearbox.effectiveMode, requestedGear: lastGearbox.requestedGear,
+  }, dt, surface);
 
   // ground the car (dynamics is planar; height comes from road/terrain)
   const g2 = groundInfo(vehicle.x, vehicle.z, vehicle.heading, carS);
@@ -2304,6 +2356,7 @@ function frame() {
   // itself once the road ahead clears (headlightBeam.js).
   refreshBeam();
   if (beamChipTimer > 0) beamChipTimer -= dt;
+  if (gearboxChipTimer > 0) gearboxChipTimer -= dt;
 
   // Wildlife: herds graze the verge, go alert as the car closes in, and
   // scatter clear of the road (wildlife.js) — a held horn bolts them early.
@@ -2823,6 +2876,7 @@ function frame() {
       speedMax: settings.units === 'mph' ? 175 : 280,
       rpmFrac: clamp(((vehicle.rpm ?? spec.idleRpm) - spec.idleRpm) / (spec.redline - spec.idleRpm), 0, 1),
       gear: vehicle.gear ?? 1,
+      manual: lastGearbox?.effectiveMode === 'manual',
     });
   }
   ui.setDraft?.(draftStrength);
@@ -3320,6 +3374,15 @@ function frame() {
   ui.setBeam?.(started && !paused ? (() => {
     if (lastBeam?.autoDipped) return 'MAIN BEAM · AUTO-DIPPED';
     return beamChipTimer > 0 ? beamChipText : null;
+  })() : null);
+  // Gearbox chip: the shift/toggle notice briefly, then the held gear
+  // rests on screen while manual is selected — naming when an assist
+  // is driving the box underneath instead (manualGearbox.js).
+  ui.setGearbox?.(started && !paused ? (() => {
+    if (gearboxChipTimer > 0) return gearboxChipText;
+    if (lastGearbox?.mode !== 'manual') return null;
+    if (lastGearbox.assistOccluded) return 'MANUAL GEARBOX · ASSIST DRIVING';
+    return `MANUAL · GEAR ${vehicle.gear ?? 1}`;
   })() : null);
   ui.setBridge?.(started && !paused && lastBridge?.bridge ? (() => {
     const conv = settings.units === 'mph' ? 0.621371 : 1;

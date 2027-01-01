@@ -67,6 +67,9 @@ function shapedInput(input, tune) {
     steer: clamp(steer, -1, 1),
     boost: !!input?.boost,
     handbrake: !!input?.handbrake,
+    // Manual gearbox request (manualGearbox.js), passed through untouched.
+    gearMode: input?.gearMode === 'manual' ? 'manual' : 'auto',
+    requestedGear: input?.requestedGear,
   };
 }
 
@@ -279,7 +282,26 @@ function stepOnce(state, input, h, surface, spec, tune) {
   const upRpm = spec.shiftUp * (boost ? 1.06 : 1);
   if (state.shiftTimer > 0) state.shiftTimer -= h;
   else if (state.gear > 0) {
-    if (rpmLocked > upRpm && state.gear < spec.gears.length && throttle > 0.05) {
+    // Manual gearbox (manualGearbox.js): the driver-requested gear is
+    // held as-is — no automatic up/down shifts based on rpm — except
+    // that a downshift request which would buzz the engine past its
+    // redline is refused here too, so the gear in hand stays. The
+    // tracker already guards the request; this keeps a raw input
+    // (tests, other callers) equally safe.
+    const manualGear = input.gearMode === 'manual'
+      ? Math.max(1, Math.min(spec.gears.length, Math.floor(Number(input.requestedGear)) || state.gear))
+      : 0;
+    if (manualGear) {
+      if (manualGear !== state.gear) {
+        const lockedInTarget = Math.abs(wheelRpm) * spec.gears[manualGear - 1];
+        if (manualGear < state.gear && lockedInTarget > spec.redline * 0.97) {
+          // denied: hold the current gear
+        } else {
+          state.gear = manualGear;
+          state.shiftTimer = spec.shiftTime / tune.shiftSpeed;
+        }
+      }
+    } else if (rpmLocked > upRpm && state.gear < spec.gears.length && throttle > 0.05) {
       state.gear++; state.shiftTimer = spec.shiftTime / tune.shiftSpeed;
     } else if (rpmLocked < spec.shiftDown && state.gear > 1 && (throttle > 0.05 || u < -1 || Math.abs(u) > 4)) {
       state.gear--;
