@@ -126,6 +126,7 @@ export function createUI(callbacks) {
   const dustDevilBadge = byId('dustdevil-badge');
   const viewpointBadge = byId('viewpoint-badge');
   const railBadge = byId('rail-badge');
+  const tollBadge = byId('toll-badge');
   const tunnelBadge = byId('tunnel-badge');
   const bridgeBadge = byId('bridge-badge');
   const beamBadge = byId('beam-badge');
@@ -236,6 +237,7 @@ export function createUI(callbacks) {
     setDustDevil,
     setViewpoint,
     setRailCrossing,
+    setToll,
     setTunnel,
     setBridge,
     setBeam,
@@ -1677,6 +1679,25 @@ export function createUI(callbacks) {
       lastRailText = t;
     }
     railBadge.hidden = false;
+  }
+
+  // Toll-plaza notice: main shows the plaza ahead with its distance,
+  // then the paying-at-the-window and gate-opening beats while the
+  // arm works (tolls.js). Guarded writes, like setRailCrossing.
+  let lastTollText = null;
+  function setToll(text) {
+    if (!tollBadge) return;
+    if (text == null || text === '') {
+      if (!tollBadge.hidden) tollBadge.hidden = true;
+      lastTollText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastTollText) {
+      tollBadge.textContent = t;
+      lastTollText = t;
+    }
+    tollBadge.hidden = false;
   }
 
   // Tunnel notice: main shows the named bore ahead with its distance,

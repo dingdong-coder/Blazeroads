@@ -48,6 +48,8 @@ import { createViewpointTracker, viewpointLayout } from './world/viewpoints.js';
 import { createViewpoints } from './world/viewpointView.js';
 import { computeRailCrossing, crossingLayout, resolveCrossingBarrier } from './world/railCrossings.js';
 import { createRailCrossings } from './world/railCrossingView.js';
+import { createTollTracker, tollLayout, resolveTollBarrier, tollLabel } from './world/tolls.js';
+import { createTollPlazas } from './world/tollView.js';
 import { computeTunnel, tunnelLayout, tunnelName, createTunnelTracker } from './world/tunnels.js';
 import { createTunnels } from './world/tunnelView.js';
 import { computeBridge, bridgeLayout, bridgeName, createBridgeTracker, BRIDGE_WIND_GAIN } from './world/bridges.js';
@@ -279,6 +281,10 @@ const viewpointView = createViewpoints(scene);
 // railCrossings.js timetable): tracks, signals, barriers and trains,
 // persisted across world rebuilds like the other views.
 const railCrossingView = createRailCrossings(scene);
+// Toll plaza view (tollView.js over the pure tolls.js tracker):
+// booths, striped barrier arms and gantry signs in the streamed
+// window, persisted across world rebuilds like the other views.
+const tollView = createTollPlazas(scene);
 // Tunnel view (tunnelView.js over the pure tunnels.js layout): ribbed
 // concrete bores with stone portals and ceiling lamps, persisted
 // across world rebuilds like the other views.
@@ -675,6 +681,14 @@ let lastViewpointEvent = null;
 // a train never jumps while you are away).
 let railClockS = 0;
 let lastRailCrossing = null;
+// Toll plazas (tolls.js): the seeded plaza at/ahead of the car —
+// stop at the booth window, pay while stopped, and the arm rises;
+// every assist settles at the stop line and rolls through on its
+// own, and the lowered arm is solid under the wheels.
+const tollTracker = createTollTracker();
+let lastToll = null;
+let tollChipTimer = 0;
+let tollChipText = null;
 // Road tunnels (tunnels.js): the seeded bore at/near the car — its
 // signed pace caps the assists, its portal-lip depth muffles the
 // audio and dims the light, and the tracker fires once per entry
@@ -873,6 +887,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastViewpointEvent = null;
   viewpointTracker.rearm?.();
   lastRailCrossing = null; // …nor keep waiting at the old crossing's barriers
+  lastToll = null; // …nor keep paying at the old plaza's window
+  tollChipTimer = 0;
+  tollChipText = null;
+  tollTracker.reset(); // …nor remember a half-paid toll from the old road
   lastTunnel = null; // …nor keep muffling and dimming for the old bore
   lastTunnelEvent = null;
   tunnelDarkness = 0;
@@ -1395,6 +1413,22 @@ function simStep(dt) {
   });
   if (assistMode !== 'off' && lastRailCrossing.mustWait && lastRailCrossing.stopSpeedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastRailCrossing.stopSpeedMps);
+  }
+  // Toll plazas: while the arm is down ahead, every assist eases
+  // to the stop line at the booth window, sits while the toll is
+  // taken, and rolls through once the arm rises (tolls.js decides
+  // the paying choreography from the car's own pace each step);
+  // the manual driver gets the HUD warning and the solid arm.
+  lastToll = tollTracker.update({
+    s: carS, seed: road?.seed ?? seed, dt, speedMps: vehicle.speed,
+  });
+  if (assistMode !== 'off' && lastToll.mustWait && lastToll.stopSpeedMps != null) {
+    assistCruiseSpeed = Math.min(assistCruiseSpeed, lastToll.stopSpeedMps);
+  }
+  if (lastToll.event?.kind === 'paid') {
+    audio.chime?.(false);
+    tollChipTimer = 3.5;
+    tollChipText = `${tollLabel(settings.location)} PAID · GATE OPENING`;
   }
   // Road tunnels: every assist holds the bore's signed pace while
   // approaching or inside it (tunnels.js); the manual driver gets
@@ -2326,6 +2360,40 @@ function simStep(dt) {
     }
   }
 
+  // Solid toll arms: driving into a lowered barrier eases the car
+  // back to just clear of the arm and stops it there (tolls.js) —
+  // a car already past the line rolls on through. Shares the bump
+  // thud/jolt/chip with the crossing barrier above.
+  {
+    const hit = resolveTollBarrier({
+      prevS: prevCarS, s: carS, plaza: lastToll?.plaza || null,
+      barrier: lastToll?.barrier ?? 1, speedMps: vehicle.speed,
+      vehicleLengthM: VEHICLE_LENGTHS[settings.vehicle] || 4.6,
+    });
+    if (hit) {
+      const latNow = vehicle._lat ?? 0;
+      const smp = road.sampleAt(hit.targetS);
+      vehicle.x = smp.x + smp.rightX * latNow;
+      vehicle.z = smp.z + smp.rightZ * latNow;
+      vehicle.y = smp.y;
+      vehicle.speed = hit.targetSpeedMps;
+      vehicle.latSpeed = 0;
+      vehicle.vx = 0;
+      vehicle.vz = 0;
+      if (Array.isArray(vehicle.wheels)) {
+        for (const w of vehicle.wheels) w.omega = 0;
+      }
+      carS = hit.targetS;
+      vehicle.s = carS;
+      vehicle._lat = latNow;
+      if (bumpCooldown <= 0) {
+        bumpCooldown = 0.5;
+        pendingBump = { ...hit, kind: 'barrier', relSpeedMps: Math.abs(hit.strength) * 25 };
+        bumps += 1;
+      }
+    }
+  }
+
   const travelled = Math.abs(vehicle.speed) * dt;
   odometerM += travelled;
   profile.totalDistanceM += travelled;
@@ -2425,6 +2493,7 @@ function frame() {
   if (hitchChipTimer > 0) hitchChipTimer -= dt;
   if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
   if (balloonChipTimer > 0) balloonChipTimer -= dt;
+  if (tollChipTimer > 0) tollChipTimer -= dt;
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
@@ -2599,6 +2668,18 @@ function frame() {
   railCrossingView.update(
     crossingLayout(carS - 140, carS + 1100, road?.seed ?? seed),
     { road, terrain, timeS: railClockS },
+  );
+  // Roadside picture: booths, barrier arms and gantry signs for
+  // toll plazas in the streamed window (tollView.js), the active
+  // plaza's arm posed from the tracker snapshot the sim read.
+  tollView.update(
+    road ? tollLayout(carS - 140, carS + 1100, road.seed ?? seed) : [],
+    {
+      road, terrain, location: settings.location,
+      activeId: lastToll?.plaza?.id || null,
+      barrier: lastToll?.barrier ?? 1,
+      phase: lastToll?.phase || 'idle',
+    },
   );
   // Roadside picture: ribbed bores, stone portals and ceiling lamps
   // for tunnels in the streamed window (tunnelView.js).
@@ -3410,6 +3491,22 @@ function frame() {
     }
     return `LEVEL CROSSING AHEAD · IN ${Math.round(rc.distanceM)}m`;
   })() : null);
+  // Toll chip: the plaza named with its distance while approaching,
+  // the paying progress while stopped at the window, and the arm
+  // rising / open calls as you roll through (tolls.js).
+  ui.setToll?.(started && !paused && lastToll?.plaza ? (() => {
+    if (tollChipTimer > 0 && tollChipText) return tollChipText;
+    const tl = lastToll;
+    const label = tollLabel(settings.location);
+    if (tl.phase === 'passed') return `${label} · GATE CLOSING`;
+    if (tl.phase === 'open') return `${label} OPEN`;
+    if (tl.phase === 'opening') return `${label} · GATE OPENING`;
+    if (tl.phase === 'paying') {
+      return `${label} · PAYING ${Math.round((tl.progress || 0) * 100)}%`;
+    }
+    if (tl.distanceM <= 18) return `${label} · STOP AT THE LINE`;
+    return `${label} AHEAD · STOP AT BOOTH · IN ${Math.round(tl.distanceM)}m`;
+  })() : null);
   // Tunnel chip: the named bore ahead with its distance while
   // approaching, then the signed pace and the metres to daylight
   // while inside (tunnels.js).
@@ -3559,6 +3656,7 @@ function frame() {
         viewpoint: lastViewpoint,
         viewpointEvent: lastViewpointEvent,
         railCrossing: lastRailCrossing,
+        toll: lastToll, tollsPaid: tollTracker.paidCount, tollsPassed: tollTracker.passedCount,
         tunnel: lastTunnel,
         tunnelEvent: lastTunnelEvent,
         tunnelsEntered: tunnelTracker.tunnelsEntered,

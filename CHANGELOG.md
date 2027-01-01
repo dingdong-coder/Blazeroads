@@ -2,6 +2,34 @@
 
 ## Latest Changes
 
+- **Toll plazas & transit gates**: seeded toll plazas now punctuate
+  the road every few kilometres — a booth on the right verge under
+  an overhead gantry sign, a stop line at its window and a
+  red-and-white striped barrier arm across the full width of the
+  tarmac (a scanning transit gate offworld) — so a long drive gains
+  places where the road itself pauses instead of running
+  uninterrupted for kilometres. The HUD names the next plaza ahead
+  with the distance to its barrier (`TOLL PLAZA AHEAD · STOP AT
+  BOOTH · IN 210m`), calls the stop at the line, reports the paying
+  progress while you sit at the window (`TOLL PLAZA · PAYING 60%`),
+  and rolls through once the arm rises — signal lamps showing red
+  while down, amber while moving and green once open — settling
+  back down behind you once you are clear, with a soft chime when
+  the toll is taken. Payment accrues only while stopped at the
+  window (driving away abandons a half-paid toll quietly), the
+  lowered arm is solid under the wheels, and every assist eases to
+  the stop line, pays and rolls on through on its own. Plazas never
+  stand in a tunnel bore, on a bridge deck, through a village or
+  across the rails, and random corridor trees, rocks, fences and
+  houses keep clear of the booth. Still zen rules — no coin to run
+  out of and nothing to fail, just somewhere the drive breathes.
+  The pure layout, paying choreography, assist stop pace and
+  solid-arm logic lives in `src/world/tolls.js` (`tollLayout`,
+  `createTollTracker`, `resolveTollBarrier`, `tollLabel`) with unit
+  tests, rendered as pooled booths, striped arms and gantry signs
+  in `src/world/tollView.js`, kept clear of stray props by
+  `src/world/props.js`, and fed each step in `src/main.js`.
+
 - **Hot-air balloons**: seeded balloons now drift over the road in
   fair flying weather — a striped envelope with a flickering burner
   and a wicker basket hanging a few hundred metres off to one side

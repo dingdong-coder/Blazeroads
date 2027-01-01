@@ -38,6 +38,18 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Toll plazas** — seeded booths (transit gates offworld) now
+  punctuate the road every few kilometres: a gantry sign overhead,
+  a stop line at the booth window and a striped barrier arm across
+  the full width of the tarmac. Ease to a stop at the line, sit
+  while the toll is taken (the HUD reports the paying progress),
+  and roll through as the arm rises — red lamp down, amber moving,
+  green open — settling back down behind you, with a soft chime
+  when the toll is taken. The arm is solid, every assist pays on
+  its own, and driving away mid-payment simply abandons it. Pure
+  logic (`tollLayout`, `createTollTracker`, `resolveTollBarrier`,
+  `tollLabel`) in `src/world/tolls.js` with unit tests, rendered in
+  `src/world/tollView.js`.
 - **Hot-air balloons** — striped envelopes (glowing sky lanterns
   offworld) now drift over the road in clear flying weather, burner
   flickering, wandering and bobbing about a seeded ground point a
