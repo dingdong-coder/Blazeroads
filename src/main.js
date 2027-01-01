@@ -72,6 +72,8 @@ import { computeSpeedCamera, speedCameraLayout, nextSpeedCamera, speedCameraLabe
 import { createSpeedCameras } from './world/speedCameraView.js';
 import { computeBalloon, balloonLayout, balloonSuitability, balloonLabel, createBalloonTracker, BALLOON_MIN_SUITABILITY } from './world/balloons.js';
 import { createBalloons } from './world/balloonView.js';
+import { computeRainbow, rainbowLayout, rainbowSuitability, rainbowLabel, createRainbowTracker } from './world/rainbows.js';
+import { createRainbows } from './world/rainbowView.js';
 import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
 import { createBreakdowns } from './world/breakdownView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
@@ -338,6 +340,11 @@ const breakdownView = createBreakdowns(scene);
 // weather (glowing lanterns offworld), persisted across world
 // rebuilds like the other views; posed per frame from the wander.
 const balloonView = createBalloons(scene);
+// Rainbow view (rainbowView.js over the pure rainbows.js layout):
+// banded arcs standing across the road in shower weather (spectral
+// prism fans offworld), persisted across world rebuilds like the
+// other views; posed per frame from the road sample.
+const rainbowView = createRainbows(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -664,6 +671,14 @@ const balloonTracker = createBalloonTracker();
 let lastBalloon = null;
 let balloonChipTimer = 0;
 let balloonChipText = null;
+// Rainbows (rainbows.js): the seeded bow standing across the road
+// in today's shower weather — its plane distance for the HUD ahead
+// warning, and the through-pass that chimes once per bow. Pure
+// spectacle again: no pace, no push, the shower is reward enough.
+const rainbowTracker = createRainbowTracker();
+let lastRainbow = null;
+let rainbowChipTimer = 0;
+let rainbowChipText = null;
 // Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
 // car — approach distance, pulled-in state and the stop-to-arrive
 // event that chimes once per pad. The tracker is rebuilt with the
@@ -912,6 +927,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastBalloon = null;
   balloonChipTimer = 0;
   balloonChipText = null;
+  rainbowTracker.reset(); // …nor count landing in a bow as passing through it
+  lastRainbow = null;
+  rainbowChipTimer = 0;
+  rainbowChipText = null;
   lastDustDevil = null;
   lastDustDevilEvent = null;
   lastSheep = null;
@@ -1403,6 +1422,20 @@ function simStep(dt) {
     audio.chime?.(true);
     balloonChipTimer = 4;
     balloonChipText = `${balloonLabel(settings.location)} OVERHEAD`;
+  }
+  // Rainbows: the seeded bow across the road in today's shower
+  // weather (rainbows.js) — named on the HUD from 900 m out, and
+  // driving through its plane chimes once per bow. No pace asked.
+  lastRainbow = computeRainbow({
+    s: carS, seed: road?.seed ?? seed,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  if (rainbowTracker.update(lastRainbow)) {
+    audio.chime?.(true);
+    rainbowChipTimer = 4;
+    rainbowChipText = `${rainbowLabel(settings.location)} OVERHEAD`;
   }
   // Railway level crossings: while the barriers are down ahead, every
   // assist eases to the stop line and waits (railCrossings.js gives
@@ -2493,6 +2526,7 @@ function frame() {
   if (hitchChipTimer > 0) hitchChipTimer -= dt;
   if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
   if (balloonChipTimer > 0) balloonChipTimer -= dt;
+  if (rainbowChipTimer > 0) rainbowChipTimer -= dt;
   if (tollChipTimer > 0) tollChipTimer -= dt;
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
@@ -2767,6 +2801,20 @@ function frame() {
     }) >= BALLOON_MIN_SUITABILITY
       ? balloonLayout(carS - 300, carS + 1100, road?.seed ?? seed) : [],
     { road, terrain, location: settings.location, time: performance.now() / 1000 },
+  );
+  // Sky picture: banded bows standing across the streamed window
+  // in shower weather (rainbowView.js over rainbows.js) — bold on
+  // the approach from 900 m out, gone as the wheels reach the plane.
+  rainbowView.update(
+    road ? rainbowLayout(carS - 140, carS + 1100, road?.seed ?? seed) : [],
+    {
+      road, location: settings.location, time: performance.now() / 1000, carS,
+      suitability: rainbowSuitability({
+        season: settings.season, timeOfDay: settings.timeOfDay,
+        weather: settings.weather, location: settings.location,
+        precipitation: environment.getSurface?.().precipitation,
+      }),
+    },
   );
   // Roadside picture: stranded cars with bonnets up and hazards
   // blinking in the streamed window (breakdownView.js); helped ones
@@ -3460,6 +3508,16 @@ function frame() {
     if (lastBalloon.overhead) return `${label} OVERHEAD`;
     return `${label} AHEAD · IN ${Math.round(lastBalloon.distanceM)}m`;
   })() : null);
+  // Rainbow chip: the bow ahead with its distance to the plane
+  // while approaching, and the overhead call (held briefly by the
+  // tracker event's own chip) as the car drives through (rainbows.js).
+  ui.setRainbow?.(started && !paused && (rainbowChipTimer > 0 || lastRainbow) ? (() => {
+    if (rainbowChipTimer > 0 && rainbowChipText) return rainbowChipText;
+    if (!lastRainbow) return null;
+    const label = rainbowLabel(settings.location);
+    if (lastRainbow.overhead) return `${label} OVERHEAD`;
+    return `${label} AHEAD · IN ${Math.round(lastRainbow.distanceM)}m`;
+  })() : null);
   // Viewpoint chip: the arrival briefly; otherwise the named pull-out
   // ahead with its distance, the invitation while alongside on the
   // tarmac, and the rested place-name while pulled in.
@@ -3634,6 +3692,8 @@ function frame() {
         speedCameraPassages: speedCameraTracker.passages,
         balloonsPassed: balloonTracker.passed,
         balloon: lastBalloon ? { id: lastBalloon.balloon.id, distanceM: lastBalloon.distanceM, overhead: lastBalloon.overhead } : null,
+        rainbowsPassed: rainbowTracker.passed,
+        rainbow: lastRainbow ? { id: lastRainbow.bow.id, distanceM: lastRainbow.distanceM, overhead: lastRainbow.overhead } : null,
         brakeFade: lastBrakeFade,
         wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,

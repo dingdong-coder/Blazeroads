@@ -148,6 +148,7 @@ export function createUI(callbacks) {
   const speedHumpBadge = byId('speedhump-badge');
   const speedCameraBadge = byId('speedcamera-badge');
   const balloonBadge = byId('balloon-badge');
+  const rainbowBadge = byId('rainbow-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
   const oilBadge = byId('oil-badge');
@@ -209,6 +210,7 @@ export function createUI(callbacks) {
     setSpeedHump,
     setSpeedCamera,
     setBalloon,
+    setRainbow,
     setSheep,
     setMud,
     setOil,
@@ -1034,6 +1036,25 @@ export function createUI(callbacks) {
       lastBalloonText = t;
     }
     balloonBadge.hidden = false;
+  }
+
+  // Rainbow indicator: main names the bow ahead with its distance
+  // to the plane while approaching, and calls the through-pass
+  // (rainbows.js). Guarded, like setBalloon.
+  let lastRainbowText = null;
+  function setRainbow(text) {
+    if (!rainbowBadge) return;
+    if (text == null || text === '') {
+      if (!rainbowBadge.hidden) rainbowBadge.hidden = true;
+      lastRainbowText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastRainbowText) {
+      rainbowBadge.textContent = t;
+      lastRainbowText = t;
+    }
+    rainbowBadge.hidden = false;
   }
 
   // Sheep-crossing indicator: main names the flock ahead with its

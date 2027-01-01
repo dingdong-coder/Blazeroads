@@ -876,6 +876,17 @@ kbd {
   display: none;
 }
 
+.rainbow-badge {
+  background: rgba(255, 184, 92, 0.16);
+  border-color: rgba(255, 184, 92, 0.6);
+  color: #ffce8a;
+  font-weight: 700;
+}
+
+.rainbow-badge[hidden] {
+  display: none;
+}
+
 .viewpoint-badge {
   background: rgba(45, 212, 191, 0.16);
   border-color: rgba(45, 212, 191, 0.55);

@@ -38,6 +38,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Rainbows** — seeded sun-shower bows (spectral prism fans
+  offworld, sometimes doubled) now stand across the road in
+  falling rain, footed on both verges and bold from 900 m out:
+  the HUD names the next bow and its distance to the plane, the
+  arc lets go as you reach it, and driving through chimes once
+  per bow. Dawn and dusk showers bow brightest; snow, dry air
+  and hills nights never bow. Pure logic (`rainbowSuitability`,
+  `rainbowLayout`, `computeRainbow`, `rainbowOpacity`) in
+  `src/world/rainbows.js` with unit tests, rendered in
+  `src/world/rainbowView.js`.
 - **Toll plazas** — seeded booths (transit gates offworld) now
   punctuate the road every few kilometres: a gantry sign overhead,
   a stop line at the booth window and a striped barrier arm across

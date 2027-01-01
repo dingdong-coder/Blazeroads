@@ -2,6 +2,27 @@
 
 ## Latest Changes
 
+- **Rainbows & prism fans**: seeded sun-shower bows now stand across
+  the road in falling rain — a six-band arc footed on both verges
+  with its crown up to 175 m over the tarmac (pale spectral prism
+  fans, sometimes doubled, offworld) — so a wet spring or autumn
+  drive gains a bright destination to steer toward instead of
+  grey sky the whole way. The HUD names the next bow ahead with
+  the distance to its plane (`RAINBOW AHEAD · IN 210m`), the arc
+  draws boldly on the approach from 900 m out and lets go as the
+  wheels reach its plane, and driving through it chimes softly
+  with a `RAINBOW OVERHEAD` call counted once per bow. Dawn and
+  dusk showers bow brightest, midday showers paler, snow and dry
+  air never bow at all, hills nights stay bowless while offworld
+  fans glow after dark, and bows never stand over a tunnel bore,
+  a bridge deck, a village or the rails. The pure suitability,
+  layout, opacity envelope and once-per-bow tracker logic lives
+  in `src/world/rainbows.js` (`rainbowSuitability`,
+  `rainbowLayout`, `computeRainbow`, `rainbowOpacity`,
+  `createRainbowTracker`, `rainbowLabel`) with unit tests,
+  rendered as pooled banded ring arcs in `src/world/rainbowView.js`,
+  and fed each step in `src/main.js`.
+
 - **Toll plazas & transit gates**: seeded toll plazas now punctuate
   the road every few kilometres — a booth on the right verge under
   an overhead gantry sign, a stop line at its window and a
