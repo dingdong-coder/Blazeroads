@@ -38,6 +38,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Hot-air balloons** — striped envelopes (glowing sky lanterns
+  offworld) now drift over the road in clear flying weather, burner
+  flickering, wandering and bobbing about a seeded ground point a
+  few hundred metres to one side: the HUD names the next one ahead
+  and chimes as you pass underneath (`HOT-AIR BALLOON OVERHEAD`),
+  once per balloon — sky company with nothing to fail. Pure logic
+  (`balloonSuitability`, `balloonLayout`, `balloonPosition`,
+  `computeBalloon`, `createBalloonTracker`) in
+  `src/world/balloons.js` with unit tests, rendered in
+  `src/world/balloonView.js`.
 - **Broken-down cars** — a seeded stranded car pulls onto the
   right verge every couple of kilometres with its bonnet up,
   hazards blinking, a warning triangle out behind it and a

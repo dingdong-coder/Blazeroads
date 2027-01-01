@@ -146,6 +146,7 @@ export function createUI(callbacks) {
   const cattleGridBadge = byId('cattlegrid-badge');
   const speedHumpBadge = byId('speedhump-badge');
   const speedCameraBadge = byId('speedcamera-badge');
+  const balloonBadge = byId('balloon-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
   const oilBadge = byId('oil-badge');
@@ -206,6 +207,7 @@ export function createUI(callbacks) {
     setCattleGrid,
     setSpeedHump,
     setSpeedCamera,
+    setBalloon,
     setSheep,
     setMud,
     setOil,
@@ -1011,6 +1013,25 @@ export function createUI(callbacks) {
       lastSpeedCameraText = t;
     }
     speedCameraBadge.hidden = false;
+  }
+
+  // Balloon indicator: main names the balloon ahead with its
+  // distance while approaching, and calls the overhead pass
+  // (balloons.js). Guarded, like setSpeedCamera.
+  let lastBalloonText = null;
+  function setBalloon(text) {
+    if (!balloonBadge) return;
+    if (text == null || text === '') {
+      if (!balloonBadge.hidden) balloonBadge.hidden = true;
+      lastBalloonText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastBalloonText) {
+      balloonBadge.textContent = t;
+      lastBalloonText = t;
+    }
+    balloonBadge.hidden = false;
   }
 
   // Sheep-crossing indicator: main names the flock ahead with its

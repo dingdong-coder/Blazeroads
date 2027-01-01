@@ -2,6 +2,28 @@
 
 ## Latest Changes
 
+- **Hot-air balloons**: seeded balloons now drift over the road in
+  fair flying weather — a striped envelope with a flickering burner
+  and a wicker basket hanging a few hundred metres off to one side
+  of the tarmac (pale glowing sky lanterns offworld), so a clear
+  dawn or dusk gains sightings above the horizon worth looking up
+  for instead of only bends ahead. Each balloon wanders slowly on
+  the wind about its seeded ground point, bobbing and turning
+  lazily, flies only in clear air (calm dawns best, dusk pretty,
+  never in rain or snow, and offworld lanterns glow best after
+  dark), and never hangs over a tunnel bore, a bridge deck, a
+  village or the rails. The HUD names the next balloon ahead with
+  its ground-track distance (`HOT-AIR BALLOON AHEAD · IN 210m`),
+  passing underneath chimes softly once per balloon with a
+  `HOT-AIR BALLOON OVERHEAD` call, and still nothing is demanded
+  or failed — the sky is company, not an obstacle. The pure
+  suitability, layout, wander and once-per-balloon tracker logic
+  lives in `src/world/balloons.js` (`balloonSuitability`,
+  `balloonLayout`, `balloonPosition`, `computeBalloon`,
+  `createBalloonTracker`, `balloonLabel`) with unit tests, rendered
+  as pooled striped envelopes with baskets and burners in
+  `src/world/balloonView.js`, and fed each step in `src/main.js`.
+
 - **Manual gearbox**: pressing `L` now hands the gearbox to the
   driver instead of letting it shift itself — the gear in hand is
   held under power (first gear included, so a crawl, a gravel

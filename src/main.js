@@ -68,6 +68,8 @@ import { computeSpeedHump, speedHumpLayout, nextSpeedHump, createSpeedHumpTracke
 import { createSpeedHumps } from './world/speedHumpView.js';
 import { computeSpeedCamera, speedCameraLayout, nextSpeedCamera, speedCameraLabel, createSpeedCameraTracker, SPEED_CAMERA_ASSIST_M } from './world/speedCameras.js';
 import { createSpeedCameras } from './world/speedCameraView.js';
+import { computeBalloon, balloonLayout, balloonSuitability, balloonLabel, createBalloonTracker, BALLOON_MIN_SUITABILITY } from './world/balloons.js';
+import { createBalloons } from './world/balloonView.js';
 import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
 import { createBreakdowns } from './world/breakdownView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
@@ -325,6 +327,11 @@ const speedCameraView = createSpeedCameras(scene);
 // a warning triangle and a hi-vis driver, persisted across world
 // rebuilds like the other views; helped cars go dark with bonnets down.
 const breakdownView = createBreakdowns(scene);
+// Hot-air balloon view (balloonView.js over the pure balloons.js
+// layout): striped envelopes drifting over the road in fair flying
+// weather (glowing lanterns offworld), persisted across world
+// rebuilds like the other views; posed per frame from the wander.
+const balloonView = createBalloons(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -643,6 +650,14 @@ let lastHail = null;
 const dustDevilTracker = createDustDevilTracker();
 let lastDustDevil = null;
 let lastDustDevilEvent = null;
+// Hot-air balloons (balloons.js): the seeded balloon aloft in the
+// current flying weather — its ground-track distance for the HUD
+// ahead warning, the overhead pass that chimes once per balloon,
+// and the view's posed fleet. Pure spectacle: no pace, no push.
+const balloonTracker = createBalloonTracker();
+let lastBalloon = null;
+let balloonChipTimer = 0;
+let balloonChipText = null;
 // Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
 // car — approach distance, pulled-in state and the stop-to-arrive
 // event that chimes once per pad. The tracker is rebuilt with the
@@ -875,6 +890,10 @@ function resetCarToRoad(s, keepSpeed) {
   villageTracker.reset(); // …nor send the old village's pedestrians stepping out
   sheepTracker.reset(); // …nor send the old flock stepping out under the car
   dustDevilTracker.reset(); // …nor send the old funnel stepping out under the car
+  balloonTracker.reset(); // …nor count landing under a balloon as a sighting of it
+  lastBalloon = null;
+  balloonChipTimer = 0;
+  balloonChipText = null;
   lastDustDevil = null;
   lastDustDevilEvent = null;
   lastSheep = null;
@@ -1351,6 +1370,21 @@ function simStep(dt) {
   if (lastDustDevil?.event) lastDustDevilEvent = lastDustDevil.event;
   if (assistMode !== 'off' && lastDustDevil?.assistActive && lastDustDevil.recommendedMps != null) {
     assistCruiseSpeed = Math.min(assistCruiseSpeed, lastDustDevil.recommendedMps);
+  }
+  // Hot-air balloons: the seeded balloon aloft in today's flying
+  // weather (balloons.js) — named on the HUD from 600 m out, and
+  // passing underneath chimes once per balloon. No pace is asked
+  // and nothing is pushed: the sky is company, not an obstacle.
+  lastBalloon = computeBalloon({
+    s: carS, seed: road?.seed ?? seed, timeS: performance.now() / 1000,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  if (balloonTracker.update(lastBalloon)) {
+    audio.chime?.(true);
+    balloonChipTimer = 4;
+    balloonChipText = `${balloonLabel(settings.location)} OVERHEAD`;
   }
   // Railway level crossings: while the barriers are down ahead, every
   // assist eases to the stop line and waits (railCrossings.js gives
@@ -2390,6 +2424,7 @@ function frame() {
   });
   if (hitchChipTimer > 0) hitchChipTimer -= dt;
   if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
+  if (balloonChipTimer > 0) balloonChipTimer -= dt;
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
   // closing speed + lateral closeness, and a chip naming the relative
@@ -2638,6 +2673,18 @@ function frame() {
   // speed checks in the streamed window (speedCameraView.js).
   speedCameraView.update(
     speedCameraLayout(carS - 140, carS + 1100, road?.seed ?? seed),
+    { road, terrain, location: settings.location, time: performance.now() / 1000 },
+  );
+  // Sky picture: striped envelopes in the streamed window, posed
+  // wherever the wander has carried them (balloonView.js over
+  // balloons.js) — only in flying weather, hidden otherwise.
+  balloonView.update(
+    road && balloonSuitability({
+      season: settings.season, timeOfDay: settings.timeOfDay,
+      weather: settings.weather, location: settings.location,
+      precipitation: environment.getSurface?.().precipitation,
+    }) >= BALLOON_MIN_SUITABILITY
+      ? balloonLayout(carS - 300, carS + 1100, road?.seed ?? seed) : [],
     { road, terrain, location: settings.location, time: performance.now() / 1000 },
   );
   // Roadside picture: stranded cars with bonnets up and hazards
@@ -3322,6 +3369,16 @@ function frame() {
     }
     return `${label} AHEAD · IN ${Math.round(lastDustDevil.distanceM)}m`;
   })() : null);
+  // Balloon chip: the balloon ahead with its ground-track distance
+  // while approaching, and the overhead call (held briefly by the
+  // tracker event's own chip) as it passes over (balloons.js).
+  ui.setBalloon?.(started && !paused && (balloonChipTimer > 0 || lastBalloon) ? (() => {
+    if (balloonChipTimer > 0 && balloonChipText) return balloonChipText;
+    if (!lastBalloon) return null;
+    const label = balloonLabel(settings.location);
+    if (lastBalloon.overhead) return `${label} OVERHEAD`;
+    return `${label} AHEAD · IN ${Math.round(lastBalloon.distanceM)}m`;
+  })() : null);
   // Viewpoint chip: the arrival briefly; otherwise the named pull-out
   // ahead with its distance, the invitation while alongside on the
   // tarmac, and the rested place-name while pulled in.
@@ -3478,6 +3535,8 @@ function frame() {
         speedCamera: lastSpeedCamera, speedCameraAhead: lastSpeedCameraAhead,
         speedCameraFlashes, lastSpeedCameraFlash,
         speedCameraPassages: speedCameraTracker.passages,
+        balloonsPassed: balloonTracker.passed,
+        balloon: lastBalloon ? { id: lastBalloon.balloon.id, distanceM: lastBalloon.distanceM, overhead: lastBalloon.overhead } : null,
         brakeFade: lastBrakeFade,
         wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,

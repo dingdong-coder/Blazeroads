@@ -865,6 +865,17 @@ kbd {
   display: none;
 }
 
+.balloon-badge {
+  background: rgba(125, 211, 252, 0.16);
+  border-color: rgba(125, 211, 252, 0.6);
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.balloon-badge[hidden] {
+  display: none;
+}
+
 .viewpoint-badge {
   background: rgba(45, 212, 191, 0.16);
   border-color: rgba(45, 212, 191, 0.55);
