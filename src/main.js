@@ -74,6 +74,8 @@ import { computeBalloon, balloonLayout, balloonSuitability, balloonLabel, create
 import { createBalloons } from './world/balloonView.js';
 import { computeRainbow, rainbowLayout, rainbowSuitability, rainbowLabel, createRainbowTracker } from './world/rainbows.js';
 import { createRainbows } from './world/rainbowView.js';
+import { computeWaystone, waystoneLayout, waystoneLabel, waystoneKindName, createWaystoneTracker } from './world/waystones.js';
+import { createWaystones } from './world/waystoneView.js';
 import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
 import { createBreakdowns } from './world/breakdownView.js';
 import { createSheepTracker, sheepCrossingLayout, sheepLabel } from './world/sheepCrossings.js';
@@ -345,6 +347,11 @@ const balloonView = createBalloons(scene);
 // prism fans offworld), persisted across world rebuilds like the
 // other views; posed per frame from the road sample.
 const rainbowView = createRainbows(scene);
+// Waystone view (waystoneView.js over the pure waystones.js layout):
+// glowing cairns just off the verge (crystal shards offworld) with a
+// ground halo at touching distance, persisted across world rebuilds
+// like the other views; posed per frame, dimmed once found.
+const waystoneView = createWaystones(scene);
 // Sheep crossing view (sheepView.js over the pure sheepCrossings.js
 // tracker): pooled woolly flocks amble the crossing line and advance
 // boards stand on the approach verge, persisted across world rebuilds
@@ -679,6 +686,14 @@ const rainbowTracker = createRainbowTracker();
 let lastRainbow = null;
 let rainbowChipTimer = 0;
 let rainbowChipText = null;
+// Waystones (waystones.js): the seeded stone just off the verge —
+// the next one ahead for the HUD, and the touch that finds it once
+// (rolling within touching distance). The one feature that rewards
+// leaving the tarmac: a short excursion, counted, never failed.
+const waystoneTracker = createWaystoneTracker();
+let lastWaystone = null;
+let waystoneChipTimer = 0;
+let waystoneChipText = null;
 // Scenic viewpoints (viewpoints.js): the seeded pull-out at/near the
 // car — approach distance, pulled-in state and the stop-to-arrive
 // event that chimes once per pad. The tracker is rebuilt with the
@@ -931,6 +946,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastRainbow = null;
   rainbowChipTimer = 0;
   rainbowChipText = null;
+  waystoneTracker.reset(); // …nor count landing on a stone as finding it
+  lastWaystone = null;
+  waystoneChipTimer = 0;
+  waystoneChipText = null;
   lastDustDevil = null;
   lastDustDevilEvent = null;
   lastSheep = null;
@@ -1436,6 +1455,23 @@ function simStep(dt) {
     audio.chime?.(true);
     rainbowChipTimer = 4;
     rainbowChipText = `${rainbowLabel(settings.location)} OVERHEAD`;
+  }
+  // Waystones: the seeded stone just off the verge (waystones.js) —
+  // named ahead with its side, steered into as the car closes, and
+  // found once by rolling within touching distance of it. The
+  // tracker counts the find; the view dims the stone behind you.
+  lastWaystone = computeWaystone({
+    s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed,
+    collectedIds: waystoneTracker.collectedIds(),
+  });
+  if (waystoneTracker.update(lastWaystone)) {
+    audio.chime?.(true);
+    waystoneChipTimer = 4;
+    waystoneChipText = `${waystoneLabel(settings.location)} FOUND · ${waystoneTracker.found} · ${waystoneKindName(lastWaystone.waystone, settings.location).toUpperCase()}`;
+    lastWaystone = computeWaystone({
+      s: carS, lat: vehicle._lat || 0, seed: road?.seed ?? seed,
+      collectedIds: waystoneTracker.collectedIds(),
+    });
   }
   // Railway level crossings: while the barriers are down ahead, every
   // assist eases to the stop line and waits (railCrossings.js gives
@@ -2527,6 +2563,7 @@ function frame() {
   if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
   if (balloonChipTimer > 0) balloonChipTimer -= dt;
   if (rainbowChipTimer > 0) rainbowChipTimer -= dt;
+  if (waystoneChipTimer > 0) waystoneChipTimer -= dt;
   if (tollChipTimer > 0) tollChipTimer -= dt;
 
   // Passing rush: a traffic car drawing abeam gets a whoosh scaled by
@@ -2814,6 +2851,17 @@ function frame() {
         weather: settings.weather, location: settings.location,
         precipitation: environment.getSurface?.().precipitation,
       }),
+    },
+  );
+  // Roadside picture: glowing waystones just off the verge in the
+  // streamed window (waystoneView.js over waystones.js) — pulsing
+  // while unfound, dimmed once the tracker has counted the find.
+  waystoneView.update(
+    road ? waystoneLayout(carS - 140, carS + 1100, road?.seed ?? seed) : [],
+    {
+      road, terrain, location: settings.location,
+      time: performance.now() / 1000,
+      collectedIds: waystoneTracker.collectedIds(),
     },
   );
   // Roadside picture: stranded cars with bonnets up and hazards
@@ -3518,6 +3566,21 @@ function frame() {
     if (lastRainbow.overhead) return `${label} OVERHEAD`;
     return `${label} AHEAD · IN ${Math.round(lastRainbow.distanceM)}m`;
   })() : null);
+  // Waystone chip: the find briefly; otherwise the next stone ahead
+  // with its side and distance down the road, closing to a veer
+  // instruction (true metres to the stone) as the car draws near.
+  ui.setWaystone?.(started && !paused && (waystoneChipTimer > 0 || lastWaystone) ? (() => {
+    if (waystoneChipTimer > 0 && waystoneChipText) return waystoneChipText;
+    if (!lastWaystone) return null;
+    const label = waystoneLabel(settings.location);
+    const side = lastWaystone.sideToGo;
+    if (lastWaystone.alongM <= 30) {
+      return side === 'HERE'
+        ? `${label} · ${Math.round(lastWaystone.distanceM)}m`
+        : `${label} · ${side} · ${Math.round(lastWaystone.distanceM)}m`;
+    }
+    return `${label} AHEAD · ${side === 'HERE' ? 'RIGHT' : side} · IN ${Math.round(lastWaystone.alongM)}m`;
+  })() : null);
   // Viewpoint chip: the arrival briefly; otherwise the named pull-out
   // ahead with its distance, the invitation while alongside on the
   // tarmac, and the rested place-name while pulled in.
@@ -3694,6 +3757,8 @@ function frame() {
         balloon: lastBalloon ? { id: lastBalloon.balloon.id, distanceM: lastBalloon.distanceM, overhead: lastBalloon.overhead } : null,
         rainbowsPassed: rainbowTracker.passed,
         rainbow: lastRainbow ? { id: lastRainbow.bow.id, distanceM: lastRainbow.distanceM, overhead: lastRainbow.overhead } : null,
+        waystonesFound: waystoneTracker.found,
+        waystone: lastWaystone ? { id: lastWaystone.waystone.id, distanceM: lastWaystone.distanceM, alongM: lastWaystone.alongM, lateralM: lastWaystone.lateralM, touching: lastWaystone.touching, sideToGo: lastWaystone.sideToGo } : null,
         brakeFade: lastBrakeFade,
         wetBrakes: lastWetBrakes,
         tyreTemp: lastTyreTemp,

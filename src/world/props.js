@@ -27,6 +27,7 @@ import { fallenTreeLayout } from './fallenTrees.js';
 import { speedCameraLayout } from './speedCameras.js';
 import { breakdownLayout } from './breakdowns.js';
 import { tollLayout } from './tolls.js';
+import { waystoneLayout } from './waystones.js';
 import { hitchhikerLayout } from './hitchhikers.js';
 import { busStopLayout } from '../vehicle/buses.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -346,6 +347,16 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       .some((t) => s >= t.s0 - pad && s <= t.s1 + pad);
   }
 
+  // Waystones (waystones.js): the stone and its halo own that verge
+  // patch — finding one means rolling right up to it — so random
+  // corridor trees, rocks, fences and houses keep clear.
+  function inWaystone(s, pad = 10) {
+    if (!isFiniteNumber(s)) return false;
+    const sd = road.seed ?? seedValue;
+    return waystoneLayout(s - pad, s + pad, sd)
+      .some((w) => s >= w.sAt - pad && s <= w.sAt + pad);
+  }
+
   // Bus stops (buses.js): the shelter and its sign own the verge there,
   // so random trees, rocks, fences and houses keep clear rather than
   // rooting through the timetable's stop.
@@ -640,6 +651,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing screens the camera van
       if (near.dist < near.width + 16 && inBreakdown(near.s, 4)) continue; // nothing roots through the stranded car
       if (near.dist < near.width + 16 && inTollPlaza(near.s, 4)) continue; // nothing roots through the toll booth
+      if (near.dist < near.width + 16 && inWaystone(near.s, 4)) continue; // nothing roots through the waystone
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel + 0.4) continue;
       if (slopeMagnitude(x, z) > 0.55) continue;
@@ -669,6 +681,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (near.dist < near.width + 16 && inSpeedCamera(near.s, 4)) continue; // nothing parks on the camera van
       if (near.dist < near.width + 16 && inBreakdown(near.s, 4)) continue; // nothing sits on the stranded car
       if (near.dist < near.width + 16 && inTollPlaza(near.s, 4)) continue; // nothing sits on the toll booth
+      if (near.dist < near.width + 16 && inWaystone(near.s, 4)) continue; // nothing sits on the waystone
       const y = terrain.heightAt(x, z);
       if (!isFiniteNumber(y) || y < waterLevel) continue;
       rocks.push({ x, z, y, scale, yaw, tone });
@@ -875,7 +888,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
         _prevRight.valid = false;
         continue;
       }
-      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12) || inSpeedCamera(s, 12) || inBreakdown(s, 12) || inTollPlaza(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk / van / stranded car / toll plaza replaces the fences here
+      if (inTunnel(s, 12) || onBridge(s, 12) || inRockfall(s, 12) || inFord(s, 12) || inDrift(s, 12) || inCattleGrid(s, 12) || inSheepCrossing(s, 12) || inDustDevil(s, 12) || inHitchhiker(s, 12) || inBusStop(s, 12) || inFallenTree(s, 12) || inSpeedCamera(s, 12) || inBreakdown(s, 12) || inTollPlaza(s, 12) || inWaystone(s, 12)) { // the bore / bridge deck / scree face / stream / drift / grid / flock / funnel / traveller / shelter / trunk / van / stranded car / toll plaza replaces the fences here
         _prevLeft.valid = false;
         _prevRight.valid = false;
         continue;
@@ -986,6 +999,7 @@ export function createProps({ road, terrain, seed, biome, season, detailTrees = 
       if (inSpeedCamera(centreS, 12)) continue; // nobody builds across the camera van's sightline
       if (inBreakdown(centreS, 12)) continue; // nobody builds through the stranded car's verge
       if (inTollPlaza(centreS, 12)) continue; // nobody builds through the toll plaza
+      if (inWaystone(centreS, 12)) continue; // nobody builds through the waystone
       const rng = forkRNG(`house:${bucket}`);
       if (rng.next() >= 0.6) continue;
       const side = rng.next() < 0.5 ? -1 : 1;

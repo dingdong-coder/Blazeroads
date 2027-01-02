@@ -38,6 +38,16 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Roadside waystones** — seeded glowing cairns (crystal shards
+  offworld) now stand just off the verge every kilometre or so,
+  ringed by a halo marking touching distance: the HUD names the
+  next stone with its side and distance, steers you in as you
+  close, and rolling up to it finds it once (`WAYSTONE FOUND`),
+  dimming it behind you — the one reason to leave the tarmac on
+  purpose. Passing on the road alone finds nothing. Pure logic
+  (`waystoneLayout`, `computeWaystone`, `waystoneSideLabel`,
+  `createWaystoneTracker`) in `src/world/waystones.js` with unit
+  tests, rendered in `src/world/waystoneView.js`.
 - **Rainbows** — seeded sun-shower bows (spectral prism fans
   offworld, sometimes doubled) now stand across the road in
   falling rain, footed on both verges and bold from 900 m out:

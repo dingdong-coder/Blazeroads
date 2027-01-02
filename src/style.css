@@ -887,6 +887,17 @@ kbd {
   display: none;
 }
 
+.waystone-badge {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.waystone-badge[hidden] {
+  display: none;
+}
+
 .viewpoint-badge {
   background: rgba(45, 212, 191, 0.16);
   border-color: rgba(45, 212, 191, 0.55);

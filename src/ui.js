@@ -149,6 +149,7 @@ export function createUI(callbacks) {
   const speedCameraBadge = byId('speedcamera-badge');
   const balloonBadge = byId('balloon-badge');
   const rainbowBadge = byId('rainbow-badge');
+  const waystoneBadge = byId('waystone-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
   const oilBadge = byId('oil-badge');
@@ -211,6 +212,7 @@ export function createUI(callbacks) {
     setSpeedCamera,
     setBalloon,
     setRainbow,
+    setWaystone,
     setSheep,
     setMud,
     setOil,
@@ -1055,6 +1057,25 @@ export function createUI(callbacks) {
       lastRainbowText = t;
     }
     rainbowBadge.hidden = false;
+  }
+
+  // Waystone indicator: main names the next stone ahead with its
+  // side and distance, steers the car in as it closes, and calls
+  // the find (waystones.js). Guarded, like setRainbow.
+  let lastWaystoneText = null;
+  function setWaystone(text) {
+    if (!waystoneBadge) return;
+    if (text == null || text === '') {
+      if (!waystoneBadge.hidden) waystoneBadge.hidden = true;
+      lastWaystoneText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastWaystoneText) {
+      waystoneBadge.textContent = t;
+      lastWaystoneText = t;
+    }
+    waystoneBadge.hidden = false;
   }
 
   // Sheep-crossing indicator: main names the flock ahead with its

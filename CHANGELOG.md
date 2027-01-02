@@ -2,6 +2,32 @@
 
 ## Latest Changes
 
+- **Roadside waystones**: seeded glowing stones now stand just off
+  the verge every kilometre or so — a small stacked cairn with a
+  breathing amber heart-stone in the hills (a lone crystal shard
+  offworld), ringed by a ground halo at touching distance — so
+  leaving the tarmac finally gains something to go to instead of
+  only softer grip and the long way back. The HUD names the next
+  stone ahead with its side and distance down the road
+  (`WAYSTONE AHEAD · RIGHT · IN 210m`), closes to a veer call as
+  you draw near (`WAYSTONE · LEFT · 12m`), and rolling within
+  touching distance finds it once — a soft chime, a
+  `WAYSTONE FOUND · 7 · CAIRN` chip tallied on the tracker, and
+  the stone settling dim behind you — while passing abeam on the
+  tarmac alone finds nothing, so the stone must be gone to.
+  Stones never stand over a tunnel bore, a bridge deck, a village
+  or the rails, and random corridor trees, rocks, fences and
+  houses keep clear of them and their halos. Still zen rules —
+  nothing to fail, no pace demanded, and a stone driven straight
+  past simply waits on its verge. The pure layout, true
+  (s, lat) touching distance, side guidance and once-per-stone
+  tracker logic lives in `src/world/waystones.js`
+  (`waystoneLayout`, `computeWaystone`, `waystoneSideLabel`,
+  `waystoneLabel`, `createWaystoneTracker`) with unit tests,
+  rendered as pooled cairns and shards in
+  `src/world/waystoneView.js`, kept clear of stray props by
+  `src/world/props.js`, and fed each step in `src/main.js`.
+
 - **Rainbows & prism fans**: seeded sun-shower bows now stand across
   the road in falling rain — a six-band arc footed on both verges
   with its crown up to 175 m over the tarmac (pale spectral prism
