@@ -74,6 +74,8 @@ import { computeBalloon, balloonLayout, balloonSuitability, balloonLabel, create
 import { createBalloons } from './world/balloonView.js';
 import { computeRainbow, rainbowLayout, rainbowSuitability, rainbowLabel, createRainbowTracker } from './world/rainbows.js';
 import { createRainbows } from './world/rainbowView.js';
+import { computeAurora, auroraLayout, auroraSuitability, auroraLabel, createAuroraTracker } from './world/aurora.js';
+import { createAuroras } from './world/auroraView.js';
 import { computeWaystone, waystoneLayout, waystoneLabel, waystoneKindName, createWaystoneTracker } from './world/waystones.js';
 import { createWaystones } from './world/waystoneView.js';
 import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
@@ -347,6 +349,11 @@ const balloonView = createBalloons(scene);
 // prism fans offworld), persisted across world rebuilds like the
 // other views; posed per frame from the road sample.
 const rainbowView = createRainbows(scene);
+// Aurora view (auroraView.js over the pure aurora.js layout):
+// rippling curtains of night light over one verge in clear dark
+// weather (violet veil lights offworld), persisted across world
+// rebuilds like the other views; posed per frame from the wave.
+const auroraView = createAuroras(scene);
 // Waystone view (waystoneView.js over the pure waystones.js layout):
 // glowing cairns just off the verge (crystal shards offworld) with a
 // ground halo at touching distance, persisted across world rebuilds
@@ -686,6 +693,14 @@ const rainbowTracker = createRainbowTracker();
 let lastRainbow = null;
 let rainbowChipTimer = 0;
 let rainbowChipText = null;
+// Auroras (aurora.js): the seeded display over tonight's stretch
+// of road — its near edge for the HUD ahead warning, the metres
+// still to clear while inside, and the entry that chimes once
+// per display. Pure spectacle again: the night is reward enough.
+const auroraTracker = createAuroraTracker();
+let lastAurora = null;
+let auroraChipTimer = 0;
+let auroraChipText = null;
 // Waystones (waystones.js): the seeded stone just off the verge —
 // the next one ahead for the HUD, and the touch that finds it once
 // (rolling within touching distance). The one feature that rewards
@@ -946,6 +961,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastRainbow = null;
   rainbowChipTimer = 0;
   rainbowChipText = null;
+  auroraTracker.reset(); // …nor count landing inside a display as entering it
+  lastAurora = null;
+  auroraChipTimer = 0;
+  auroraChipText = null;
   waystoneTracker.reset(); // …nor count landing on a stone as finding it
   lastWaystone = null;
   waystoneChipTimer = 0;
@@ -1455,6 +1474,20 @@ function simStep(dt) {
     audio.chime?.(true);
     rainbowChipTimer = 4;
     rainbowChipText = `${rainbowLabel(settings.location)} OVERHEAD`;
+  }
+  // Auroras: the seeded display hanging over tonight's stretch
+  // (aurora.js) — named on the HUD from 1200 m out, and entering
+  // its stretch chimes once per display. No pace asked.
+  lastAurora = computeAurora({
+    s: carS, seed: road?.seed ?? seed,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  if (auroraTracker.update(lastAurora)) {
+    audio.chime?.(true);
+    auroraChipTimer = 4;
+    auroraChipText = `${auroraLabel(settings.location)} OVERHEAD`;
   }
   // Waystones: the seeded stone just off the verge (waystones.js) —
   // named ahead with its side, steered into as the car closes, and
@@ -2563,6 +2596,7 @@ function frame() {
   if (breakdownChipTimer > 0) breakdownChipTimer -= dt;
   if (balloonChipTimer > 0) balloonChipTimer -= dt;
   if (rainbowChipTimer > 0) rainbowChipTimer -= dt;
+  if (auroraChipTimer > 0) auroraChipTimer -= dt;
   if (waystoneChipTimer > 0) waystoneChipTimer -= dt;
   if (tollChipTimer > 0) tollChipTimer -= dt;
 
@@ -2847,6 +2881,21 @@ function frame() {
     {
       road, location: settings.location, time: performance.now() / 1000, carS,
       suitability: rainbowSuitability({
+        season: settings.season, timeOfDay: settings.timeOfDay,
+        weather: settings.weather, location: settings.location,
+        precipitation: environment.getSurface?.().precipitation,
+      }),
+    },
+  );
+  // Sky picture: rippling night curtains over the streamed
+  // window in clear dark weather (auroraView.js over aurora.js)
+  // — swelling over the approach from 1000 m out, holding
+  // through the stretch, settling away behind it.
+  auroraView.update(
+    road ? auroraLayout(carS - 300, carS + 2400, road?.seed ?? seed) : [],
+    {
+      road, location: settings.location, time: performance.now() / 1000, carS,
+      suitability: auroraSuitability({
         season: settings.season, timeOfDay: settings.timeOfDay,
         weather: settings.weather, location: settings.location,
         precipitation: environment.getSurface?.().precipitation,
@@ -3566,6 +3615,17 @@ function frame() {
     if (lastRainbow.overhead) return `${label} OVERHEAD`;
     return `${label} AHEAD · IN ${Math.round(lastRainbow.distanceM)}m`;
   })() : null);
+  // Aurora chip: the display ahead with its distance to the near
+  // edge while approaching, and the overhead call (held briefly
+  // by the tracker event's own chip) with the metres still to
+  // clear while inside the stretch (aurora.js).
+  ui.setAurora?.(started && !paused && (auroraChipTimer > 0 || lastAurora) ? (() => {
+    if (auroraChipTimer > 0 && auroraChipText) return auroraChipText;
+    if (!lastAurora) return null;
+    const label = auroraLabel(settings.location);
+    if (lastAurora.inside) return `${label} OVERHEAD · ${Math.round(lastAurora.remainingM)}m TO CLEAR`;
+    return `${label} AHEAD · IN ${Math.round(lastAurora.distanceM)}m`;
+  })() : null);
   // Waystone chip: the find briefly; otherwise the next stone ahead
   // with its side and distance down the road, closing to a veer
   // instruction (true metres to the stone) as the car draws near.
@@ -3757,6 +3817,8 @@ function frame() {
         balloon: lastBalloon ? { id: lastBalloon.balloon.id, distanceM: lastBalloon.distanceM, overhead: lastBalloon.overhead } : null,
         rainbowsPassed: rainbowTracker.passed,
         rainbow: lastRainbow ? { id: lastRainbow.bow.id, distanceM: lastRainbow.distanceM, overhead: lastRainbow.overhead } : null,
+        aurorasPassed: auroraTracker.passed,
+        aurora: lastAurora ? { id: lastAurora.display.id, distanceM: lastAurora.distanceM, remainingM: lastAurora.remainingM, inside: lastAurora.inside, strength: lastAurora.strength } : null,
         waystonesFound: waystoneTracker.found,
         waystone: lastWaystone ? { id: lastWaystone.waystone.id, distanceM: lastWaystone.distanceM, alongM: lastWaystone.alongM, lateralM: lastWaystone.lateralM, touching: lastWaystone.touching, sideToGo: lastWaystone.sideToGo } : null,
         brakeFade: lastBrakeFade,

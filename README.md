@@ -38,6 +38,17 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Aurora displays** — seeded curtains of night light (veil
+  lights offworld) now hang over one verge for 500–900 m
+  stretches: two or three rippling drapes, green-fringed below
+  and violet-crowned above, swelling on the approach from over
+  a kilometre out. The HUD names the next display ahead and
+  the metres still to clear while inside it, and entering a
+  stretch chimes once per display. Clear winter nights light
+  best; cloud, rain and snow draw nothing. Pure logic
+  (`auroraSuitability`, `auroraLayout`, `auroraStrength`,
+  `computeAurora`, `auroraCurtainWave`) in `src/world/aurora.js`
+  with unit tests, rendered in `src/world/auroraView.js`.
 - **Roadside waystones** — seeded glowing cairns (crystal shards
   offworld) now stand just off the verge every kilometre or so,
   ringed by a halo marking touching distance: the HUD names the

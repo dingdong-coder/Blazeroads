@@ -2,6 +2,32 @@
 
 ## Latest Changes
 
+- **Aurora displays & veil lights**: seeded curtains of night
+  light now own whole stretches of road after dark — two or
+  three rippling drapes with a bright green foot fringe, teal
+  body and violet crown (pale violet veil lights offworld)
+  hanging over one verge for 500–900 m at a time — so a clear
+  winter night gains somewhere to look up instead of only
+  bends lit by the dipped beam. The HUD names the next display
+  ahead with the distance to its near edge (`AURORA AHEAD · IN
+  210m`), the curtains swell over the long approach and hold
+  through the stretch, and entering it chimes softly once per
+  display with the metres still to clear (`AURORA OVERHEAD ·
+  320m TO CLEAR`). Clear hills nights light the sky (winter
+  strongest, summer faintest), dusk stays too bright in the
+  hills while offworld veils also glow at dusk, and cloud or
+  falling rain or snow draw nothing at all. Displays never hang
+  over a tunnel bore, a bridge deck, a village or the rails.
+  Still zen rules — nothing to fail, no pace demanded, the
+  night sky is company, not an obstacle. The pure suitability,
+  layout, approach envelope, curtain-wave and once-per-display
+  tracker logic lives in `src/world/aurora.js`
+  (`auroraSuitability`, `auroraLayout`, `auroraStrength`,
+  `computeAurora`, `auroraCurtainWave`, `createAuroraTracker`,
+  `auroraLabel`) with unit tests, rendered as pooled rippling
+  curtains in `src/world/auroraView.js`, and fed each step in
+  `src/main.js`.
+
 - **Roadside waystones**: seeded glowing stones now stand just off
   the verge every kilometre or so — a small stacked cairn with a
   breathing amber heart-stone in the hills (a lone crystal shard

@@ -149,6 +149,7 @@ export function createUI(callbacks) {
   const speedCameraBadge = byId('speedcamera-badge');
   const balloonBadge = byId('balloon-badge');
   const rainbowBadge = byId('rainbow-badge');
+  const auroraBadge = byId('aurora-badge');
   const waystoneBadge = byId('waystone-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
@@ -212,6 +213,7 @@ export function createUI(callbacks) {
     setSpeedCamera,
     setBalloon,
     setRainbow,
+    setAurora,
     setWaystone,
     setSheep,
     setMud,
@@ -1057,6 +1059,26 @@ export function createUI(callbacks) {
       lastRainbowText = t;
     }
     rainbowBadge.hidden = false;
+  }
+
+  // Aurora indicator: main names the display ahead with its
+  // distance to the near edge, and calls the overhead stretch
+  // with the metres still to clear (aurora.js). Guarded, like
+  // setRainbow.
+  let lastAuroraText = null;
+  function setAurora(text) {
+    if (!auroraBadge) return;
+    if (text == null || text === '') {
+      if (!auroraBadge.hidden) auroraBadge.hidden = true;
+      lastAuroraText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastAuroraText) {
+      auroraBadge.textContent = t;
+      lastAuroraText = t;
+    }
+    auroraBadge.hidden = false;
   }
 
   // Waystone indicator: main names the next stone ahead with its

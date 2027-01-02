@@ -887,6 +887,17 @@ kbd {
   display: none;
 }
 
+.aurora-badge {
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(167, 139, 250, 0.6);
+  color: #bbf7d0;
+  font-weight: 700;
+}
+
+.aurora-badge[hidden] {
+  display: none;
+}
+
 .waystone-badge {
   background: rgba(251, 191, 36, 0.16);
   border-color: rgba(251, 191, 36, 0.65);
