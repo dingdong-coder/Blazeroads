@@ -898,6 +898,17 @@ kbd {
   display: none;
 }
 
+.firefly-badge {
+  background: rgba(217, 249, 157, 0.16);
+  border-color: rgba(190, 242, 100, 0.6);
+  color: #d9f99d;
+  font-weight: 700;
+}
+
+.firefly-badge[hidden] {
+  display: none;
+}
+
 .waystone-badge {
   background: rgba(251, 191, 36, 0.16);
   border-color: rgba(251, 191, 36, 0.65);

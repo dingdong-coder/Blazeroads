@@ -2,6 +2,33 @@
 
 ## Latest Changes
 
+- **Fireflies & glow motes**: seeded swarms of dozens of
+  fireflies now drift and blink low over both verges on warm
+  dark nights (pale cyan glow motes offworld) — so a summer
+  night drive gains living light beside the tarmac instead of
+  only bends lit by the dipped beam. Each swarm owns a seeded
+  260–520 m stretch of verge every couple of kilometres, every
+  firefly wandering and flashing on its own seeded rhythm, and
+  the HUD names the next swarm ahead with the distance to its
+  near edge (`FIREFLIES AHEAD · IN 210m`), the glow swelling
+  over the approach and holding through the stretch, while
+  entering a swarm chimes softly once per swarm with the metres
+  still to drift through (`FIREFLIES BESIDE THE ROAD · 180m TO
+  CLEAR`). Clear summer nights light the verge best (spring
+  part-way, autumn fainter, winter almost none, midday nothing),
+  dusk brings the first sparks out, cloud thins them hard, and
+  falling rain or snow draws nothing at all. Swarms never hang
+  over a tunnel bore, a bridge deck, a village or the rails.
+  Still zen rules — nothing to fail, no pace demanded, the
+  verges are company, not an obstacle. The pure suitability,
+  layout, drift, blink, envelope and once-per-swarm tracker
+  logic lives in `src/world/fireflies.js`
+  (`fireflySuitability`, `fireflyLayout`, `fireflyStrength`,
+  `computeFireflies`, `fireflyPose`, `fireflyBlink`,
+  `createFireflyTracker`, `fireflyLabel`) with unit tests,
+  rendered as a pooled additive point cloud in
+  `src/world/fireflyView.js`, and fed each step in `src/main.js`.
+
 - **Aurora displays & veil lights**: seeded curtains of night
   light now own whole stretches of road after dark — two or
   three rippling drapes with a bright green foot fringe, teal

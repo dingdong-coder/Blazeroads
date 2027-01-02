@@ -76,6 +76,8 @@ import { computeRainbow, rainbowLayout, rainbowSuitability, rainbowLabel, create
 import { createRainbows } from './world/rainbowView.js';
 import { computeAurora, auroraLayout, auroraSuitability, auroraLabel, createAuroraTracker } from './world/aurora.js';
 import { createAuroras } from './world/auroraView.js';
+import { computeFireflies, fireflyLayout, fireflySuitability, fireflyLabel, createFireflyTracker } from './world/fireflies.js';
+import { createFireflies } from './world/fireflyView.js';
 import { computeWaystone, waystoneLayout, waystoneLabel, waystoneKindName, createWaystoneTracker } from './world/waystones.js';
 import { createWaystones } from './world/waystoneView.js';
 import { createBreakdownTracker, breakdownLayout, breakdownLabel, breakdownCauseLabel } from './world/breakdowns.js';
@@ -354,6 +356,11 @@ const rainbowView = createRainbows(scene);
 // weather (violet veil lights offworld), persisted across world
 // rebuilds like the other views; posed per frame from the wave.
 const auroraView = createAuroras(scene);
+// Firefly view (fireflyView.js over the pure fireflies.js layout):
+// drifting, blinking swarms low over both verges on warm dark
+// nights (cyan-violet glow motes offworld), persisted across world
+// rebuilds like the other views; posed per frame from the pose.
+const fireflyView = createFireflies(scene);
 // Waystone view (waystoneView.js over the pure waystones.js layout):
 // glowing cairns just off the verge (crystal shards offworld) with a
 // ground halo at touching distance, persisted across world rebuilds
@@ -701,6 +708,14 @@ const auroraTracker = createAuroraTracker();
 let lastAurora = null;
 let auroraChipTimer = 0;
 let auroraChipText = null;
+// Fireflies (fireflies.js): the seeded swarm beside tonight's
+// stretch of road — its near edge for the HUD ahead warning, the
+// metres still to drift through while inside, and the entry that
+// chimes once per swarm. Pure company again: no pace, no push.
+const fireflyTracker = createFireflyTracker();
+let lastFirefly = null;
+let fireflyChipTimer = 0;
+let fireflyChipText = null;
 // Waystones (waystones.js): the seeded stone just off the verge —
 // the next one ahead for the HUD, and the touch that finds it once
 // (rolling within touching distance). The one feature that rewards
@@ -965,6 +980,10 @@ function resetCarToRoad(s, keepSpeed) {
   lastAurora = null;
   auroraChipTimer = 0;
   auroraChipText = null;
+  fireflyTracker.reset(); // …nor count landing inside a swarm as entering it
+  lastFirefly = null;
+  fireflyChipTimer = 0;
+  fireflyChipText = null;
   waystoneTracker.reset(); // …nor count landing on a stone as finding it
   lastWaystone = null;
   waystoneChipTimer = 0;
@@ -1488,6 +1507,20 @@ function simStep(dt) {
     audio.chime?.(true);
     auroraChipTimer = 4;
     auroraChipText = `${auroraLabel(settings.location)} OVERHEAD`;
+  }
+  // Fireflies: the seeded swarm drifting over tonight's verges
+  // (fireflies.js) — named on the HUD from 450 m out, and entering
+  // its stretch chimes once per swarm. No pace asked.
+  lastFirefly = computeFireflies({
+    s: carS, seed: road?.seed ?? seed,
+    season: settings.season, timeOfDay: settings.timeOfDay,
+    weather: settings.weather, location: settings.location,
+    precipitation: environment.getSurface?.().precipitation,
+  });
+  if (fireflyTracker.update(lastFirefly)) {
+    audio.chime?.(true);
+    fireflyChipTimer = 4;
+    fireflyChipText = `${fireflyLabel(settings.location)} BESIDE THE ROAD`;
   }
   // Waystones: the seeded stone just off the verge (waystones.js) —
   // named ahead with its side, steered into as the car closes, and
@@ -2597,6 +2630,7 @@ function frame() {
   if (balloonChipTimer > 0) balloonChipTimer -= dt;
   if (rainbowChipTimer > 0) rainbowChipTimer -= dt;
   if (auroraChipTimer > 0) auroraChipTimer -= dt;
+  if (fireflyChipTimer > 0) fireflyChipTimer -= dt;
   if (waystoneChipTimer > 0) waystoneChipTimer -= dt;
   if (tollChipTimer > 0) tollChipTimer -= dt;
 
@@ -2896,6 +2930,21 @@ function frame() {
     {
       road, location: settings.location, time: performance.now() / 1000, carS,
       suitability: auroraSuitability({
+        season: settings.season, timeOfDay: settings.timeOfDay,
+        weather: settings.weather, location: settings.location,
+        precipitation: environment.getSurface?.().precipitation,
+      }),
+    },
+  );
+  // Verge picture: drifting, blinking swarms low over both verges
+  // in the streamed window on warm dark nights (fireflyView.js over
+  // fireflies.js) — swelling over the approach, holding through
+  // the stretch, settling away behind it.
+  fireflyView.update(
+    road ? fireflyLayout(carS - 200, carS + 900, road?.seed ?? seed) : [],
+    {
+      road, location: settings.location, time: performance.now() / 1000, carS,
+      suitability: fireflySuitability({
         season: settings.season, timeOfDay: settings.timeOfDay,
         weather: settings.weather, location: settings.location,
         precipitation: environment.getSurface?.().precipitation,
@@ -3626,6 +3675,16 @@ function frame() {
     if (lastAurora.inside) return `${label} OVERHEAD · ${Math.round(lastAurora.remainingM)}m TO CLEAR`;
     return `${label} AHEAD · IN ${Math.round(lastAurora.distanceM)}m`;
   })() : null);
+  // Firefly chip: the swarm ahead with its distance to the near
+  // edge while approaching, and the metres still to drift through
+  // while inside the stretch (fireflies.js).
+  ui.setFireflies?.(started && !paused && (fireflyChipTimer > 0 || lastFirefly) ? (() => {
+    if (fireflyChipTimer > 0 && fireflyChipText) return fireflyChipText;
+    if (!lastFirefly) return null;
+    const label = fireflyLabel(settings.location);
+    if (lastFirefly.inside) return `${label} BESIDE THE ROAD · ${Math.round(lastFirefly.remainingM)}m TO CLEAR`;
+    return `${label} AHEAD · IN ${Math.round(lastFirefly.distanceM)}m`;
+  })() : null);
   // Waystone chip: the find briefly; otherwise the next stone ahead
   // with its side and distance down the road, closing to a veer
   // instruction (true metres to the stone) as the car draws near.
@@ -3819,6 +3878,8 @@ function frame() {
         rainbow: lastRainbow ? { id: lastRainbow.bow.id, distanceM: lastRainbow.distanceM, overhead: lastRainbow.overhead } : null,
         aurorasPassed: auroraTracker.passed,
         aurora: lastAurora ? { id: lastAurora.display.id, distanceM: lastAurora.distanceM, remainingM: lastAurora.remainingM, inside: lastAurora.inside, strength: lastAurora.strength } : null,
+        firefliesPassed: fireflyTracker.passed,
+        firefly: lastFirefly ? { id: lastFirefly.swarm.id, distanceM: lastFirefly.distanceM, remainingM: lastFirefly.remainingM, inside: lastFirefly.inside, strength: lastFirefly.strength } : null,
         waystonesFound: waystoneTracker.found,
         waystone: lastWaystone ? { id: lastWaystone.waystone.id, distanceM: lastWaystone.distanceM, alongM: lastWaystone.alongM, lateralM: lastWaystone.lateralM, touching: lastWaystone.touching, sideToGo: lastWaystone.sideToGo } : null,
         brakeFade: lastBrakeFade,

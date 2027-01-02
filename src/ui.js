@@ -150,6 +150,7 @@ export function createUI(callbacks) {
   const balloonBadge = byId('balloon-badge');
   const rainbowBadge = byId('rainbow-badge');
   const auroraBadge = byId('aurora-badge');
+  const fireflyBadge = byId('firefly-badge');
   const waystoneBadge = byId('waystone-badge');
   const sheepBadge = byId('sheep-badge');
   const mudBadge = byId('mud-badge');
@@ -214,6 +215,7 @@ export function createUI(callbacks) {
     setBalloon,
     setRainbow,
     setAurora,
+    setFireflies,
     setWaystone,
     setSheep,
     setMud,
@@ -1079,6 +1081,26 @@ export function createUI(callbacks) {
       lastAuroraText = t;
     }
     auroraBadge.hidden = false;
+  }
+
+  // Firefly indicator: main names the swarm ahead with its
+  // distance to the near edge, and calls the stretch with the
+  // metres still to drift through (fireflies.js). Guarded, like
+  // setAurora.
+  let lastFireflyText = null;
+  function setFireflies(text) {
+    if (!fireflyBadge) return;
+    if (text == null || text === '') {
+      if (!fireflyBadge.hidden) fireflyBadge.hidden = true;
+      lastFireflyText = null;
+      return;
+    }
+    const t = String(text);
+    if (t !== lastFireflyText) {
+      fireflyBadge.textContent = t;
+      lastFireflyText = t;
+    }
+    fireflyBadge.hidden = false;
   }
 
   // Waystone indicator: main names the next stone ahead with its

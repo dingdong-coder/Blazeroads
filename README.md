@@ -38,6 +38,17 @@ X reset, Y camera, Back horn, RB cruise+, Start pause.
 
 ## The drive so far
 
+- **Fireflies** — seeded swarms (glow motes offworld) of dozens
+  of drifting, blinking fireflies now hang low over both verges
+  on warm dark nights: the HUD names the next swarm ahead and
+  the metres still to drift through while inside it, entering
+  chimes once per swarm, and clear summer nights light the
+  verge best while midday, winter, cloud and falling
+  precipitation draw almost nothing. Pure logic
+  (`fireflySuitability`, `fireflyLayout`, `fireflyPose`,
+  `fireflyBlink`, `computeFireflies`) in
+  `src/world/fireflies.js` with unit tests, rendered as a
+  pooled additive point cloud in `src/world/fireflyView.js`.
 - **Aurora displays** — seeded curtains of night light (veil
   lights offworld) now hang over one verge for 500–900 m
   stretches: two or three rippling drapes, green-fringed below
